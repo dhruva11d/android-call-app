@@ -1,0 +1,165 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+
+import '../../logger/logger.dart';
+import 'media_engine.dart';
+
+class WebRtcMediaEngine implements MediaEngine {
+  final _localRenderer = RTCVideoRenderer();
+  final _remoteRenderer = RTCVideoRenderer();
+
+  MediaStream? _local;
+  RTCPeerConnection? _publisher;
+  RTCPeerConnection? _subscriber;
+  void Function()? _onFailed;
+  void Function()? _onRemoteMedia;
+  bool _closed = false;
+
+  @override
+  set onFailed(void Function()? handler) => _onFailed = handler;
+
+  @override
+  set onRemoteMedia(void Function()? handler) => _onRemoteMedia = handler;
+
+  @override
+  Future<void> openLocalMedia({required bool muted, required bool cameraOff}) async {
+    await _localRenderer.initialize();
+    await _remoteRenderer.initialize();
+    try {
+      _local = await navigator.mediaDevices.getUserMedia({
+        'audio': true,
+        'video': {'facingMode': 'user', 'width': 1280, 'height': 720, 'frameRate': 30},
+      });
+    } catch (e) {
+      // The plugin reports a refused permission as a plain string, so there is no type to match.
+      Logger.log(tag: LogTag.media, message: 'camera or microphone refused: ${e.runtimeType}');
+      throw const MediaPermissionException();
+    }
+    _localRenderer.srcObject = _local;
+    setMuted(muted);
+    setCameraEnabled(!cameraOff);
+    await Helper.setSpeakerphoneOn(true);
+  }
+
+  @override
+  Future<String> createPublishOffer() async {
+    final pc = _publisher = await _connection('publisher');
+    final stream = _local!;
+    await pc.addTransceiver(
+      track: stream.getAudioTracks().first,
+      kind: RTCRtpMediaType.RTCRtpMediaTypeAudio,
+      init: RTCRtpTransceiverInit(direction: TransceiverDirection.SendOnly, streams: [stream]),
+    );
+    final video = await pc.addTransceiver(
+      track: stream.getVideoTracks().first,
+      kind: RTCRtpMediaType.RTCRtpMediaTypeVideo,
+      init: RTCRtpTransceiverInit(
+        direction: TransceiverDirection.SendOnly,
+        streams: [stream],
+        // Three sizes of the same picture, lowest first; the server forwards the one a viewer can take.
+        sendEncodings: [
+          RTCRtpEncoding(rid: 'q', scaleResolutionDownBy: 4, maxBitrate: 150000),
+          RTCRtpEncoding(rid: 'h', scaleResolutionDownBy: 2, maxBitrate: 500000),
+          RTCRtpEncoding(rid: 'f', scaleResolutionDownBy: 1, maxBitrate: 1500000),
+        ],
+      ),
+    );
+    await _preferVp8(video);
+    return _offer(pc);
+  }
+
+  /// Phone hardware H.264 encoders often cannot send simulcast; the software VP8 encoder can.
+  Future<void> _preferVp8(RTCRtpTransceiver transceiver) async {
+    final codecs = (await getRtpSenderCapabilities('video')).codecs ?? [];
+    final vp8 = [for (final c in codecs) if (c.mimeType.toLowerCase() == 'video/vp8') c];
+    if (vp8.isEmpty) return;
+    await transceiver.setCodecPreferences([...vp8, ...codecs.where((c) => !vp8.contains(c))]);
+  }
+
+  @override
+  Future<void> setPublishAnswer(String sdp) => _publisher!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
+
+  @override
+  Future<String> createSubscribeOffer() async {
+    final pc = _subscriber = await _connection('subscriber');
+    pc.onTrack = (event) {
+      if (_closed || event.streams.isEmpty) return;
+      _remoteRenderer.srcObject = event.streams.first;
+      _onRemoteMedia?.call();
+    };
+    for (final kind in [RTCRtpMediaType.RTCRtpMediaTypeVideo, RTCRtpMediaType.RTCRtpMediaTypeAudio]) {
+      await pc.addTransceiver(kind: kind, init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly));
+    }
+    return _offer(pc);
+  }
+
+  @override
+  Future<void> setSubscribeAnswer(String sdp) =>
+      _subscriber!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
+
+  Future<RTCPeerConnection> _connection(String name) async {
+    final pc = await createPeerConnection({'sdpSemantics': 'unified-plan'});
+    pc.onConnectionState = (state) {
+      Logger.log(tag: LogTag.media, message: '$name ${state.name}');
+      if (!_closed && state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) _onFailed?.call();
+    };
+    return pc;
+  }
+
+  Future<String> _offer(RTCPeerConnection pc) async {
+    final gathered = Completer<void>();
+    pc.onIceGatheringState = (state) {
+      if (state == RTCIceGatheringState.RTCIceGatheringStateComplete && !gathered.isCompleted) gathered.complete();
+    };
+    await pc.setLocalDescription(await pc.createOffer());
+    // Whatever has been found after 3 s is used: one slow network interface must not stall the call.
+    await gathered.future.timeout(const Duration(seconds: 3), onTimeout: () {});
+    return (await pc.getLocalDescription())!.sdp!;
+  }
+
+  @override
+  void setMuted(bool muted) {
+    for (final track in _local?.getAudioTracks() ?? <MediaStreamTrack>[]) {
+      track.enabled = !muted;
+    }
+  }
+
+  @override
+  void setCameraEnabled(bool enabled) {
+    for (final track in _local?.getVideoTracks() ?? <MediaStreamTrack>[]) {
+      track.enabled = enabled;
+    }
+  }
+
+  @override
+  Future<void> switchCamera() async {
+    final tracks = _local?.getVideoTracks() ?? <MediaStreamTrack>[];
+    if (tracks.isNotEmpty) await Helper.switchCamera(tracks.first);
+  }
+
+  @override
+  Widget localView() =>
+      RTCVideoView(_localRenderer, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover);
+
+  @override
+  Widget remoteView() => RTCVideoView(_remoteRenderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain);
+
+  @override
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    _localRenderer.srcObject = null;
+    _remoteRenderer.srcObject = null;
+    // Stopping the tracks is what turns the camera light off.
+    for (final track in _local?.getTracks() ?? <MediaStreamTrack>[]) {
+      await track.stop();
+    }
+    await _local?.dispose();
+    await _publisher?.close();
+    await _subscriber?.close();
+    await _localRenderer.dispose();
+    await _remoteRenderer.dispose();
+  }
+}
