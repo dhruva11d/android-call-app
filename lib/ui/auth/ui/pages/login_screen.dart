@@ -7,6 +7,7 @@ import '../../../../localization/language/languages.dart';
 import '../../../../utility/form_validators.dart';
 import '../../../common/ui/widgets/app_button.dart';
 import '../../../common/ui/widgets/app_textfield.dart';
+import '../../../common/ui/widgets/server_hint.dart';
 import '../../cubit/auth_cubit.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -71,6 +72,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 onPressed: () => Navigator.pushNamed(context, Routes.register),
                 child: Text(languages.createAccount),
               ),
+              const ServerHint(),
             ],
           ),
         ),

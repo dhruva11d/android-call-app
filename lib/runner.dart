@@ -29,6 +29,7 @@ Future<void> run(Environment env) async {
       if (env.serverUrl.isEmpty) throw StateError('build with --dart-define=CALL_SERVER=http://ADDRESS:8099');
       await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
       setUpServiceLocator(env);
+      Logger.log(tag: LogTag.app, message: 'server ${env.serverUrl}');
       runApp(const CallApp());
     },
     reportCrash,

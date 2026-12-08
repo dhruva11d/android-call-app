@@ -91,6 +91,8 @@ abstract class Languages {
 
   String get invalidDisplayName;
 
+  String serverAddress(String url);
+
   String nowConnected(String name);
 
   String alreadyConnected(String name);

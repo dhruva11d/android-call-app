@@ -44,6 +44,8 @@ flutter run -t lib/main_dev.dart
 powershell -ExecutionPolicy Bypass -File build-apk.ps1
 ```
 
+`build-apk.ps1` writes `dist\call-tailnet.apk` (add `-Install` to put it on USB phones). Do not share the APK under `build\`: every run overwrites it.
+
 The test against a real server is skipped unless you give it one:
 
 ```

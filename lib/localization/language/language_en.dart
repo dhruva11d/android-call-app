@@ -135,6 +135,9 @@ class LanguageEn extends Languages {
   String get invalidDisplayName => 'Name must be 1 to 50 characters.';
 
   @override
+  String serverAddress(String url) => 'Server: $url';
+
+  @override
   String nowConnected(String name) => 'You are now connected to $name.';
 
   @override

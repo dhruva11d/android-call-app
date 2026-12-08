@@ -23,6 +23,7 @@ final GetIt serviceLocator = GetIt.instance;
 
 void setUpServiceLocator(Environment env) {
   serviceLocator
+    ..registerSingleton<Environment>(env)
     ..registerLazySingleton<DioClient>(() => DioClient(baseUrl: env.serverUrl))
     ..registerLazySingleton<RemoteDatasource>(() => RemoteDatasourceImpl(client: serviceLocator()))
     ..registerLazySingleton<LocalDatasource>(LocalDatasourceImpl.new)
