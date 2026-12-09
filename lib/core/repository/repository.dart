@@ -29,4 +29,7 @@ abstract class AppRepository {
   Future<Map<String, dynamic>> getCall(String callId);
 
   Future<void> deleteAccount(String password);
+
+  /// Tells the server where to push for this phone. One phone per person: the newest replaces the old.
+  Future<void> registerDevice(String pushToken, String appVersion);
 }

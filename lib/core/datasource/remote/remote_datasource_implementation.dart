@@ -56,6 +56,10 @@ class RemoteDatasourceImpl implements RemoteDatasource {
   Future<void> deleteAccount(String accessToken, String password) =>
       client.send('DELETE', '/v1/me', token: accessToken, body: {'password': password});
 
+  @override
+  Future<void> registerDevice(String accessToken, String pushToken, String appVersion) =>
+      client.send('PUT', '/v1/devices/current', token: accessToken, body: {'push_token': pushToken, 'app_version': appVersion});
+
   Future<Session> _session(String path, Map<String, String> body) async =>
       Session.fromJson((await client.send('POST', path, body: body)).data as Map<String, dynamic>);
 }

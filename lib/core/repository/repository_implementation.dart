@@ -52,4 +52,8 @@ class RepositoryImpl implements AppRepository {
   @override
   Future<void> deleteAccount(String password) =>
       sessionManager.authed((t) => remoteDatasource.deleteAccount(t, password));
+
+  @override
+  Future<void> registerDevice(String pushToken, String appVersion) =>
+      sessionManager.authed((t) => remoteDatasource.registerDevice(t, pushToken, appVersion));
 }

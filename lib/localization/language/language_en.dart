@@ -96,6 +96,12 @@ class LanguageEn extends Languages {
   String get incomingCall => 'Incoming call';
 
   @override
+  String get incomingCallsChannel => 'Incoming calls';
+
+  @override
+  String get incomingCallsChannelDescription => 'Rings when someone calls you while the app is closed.';
+
+  @override
   String get connecting => 'Connecting…';
 
   @override

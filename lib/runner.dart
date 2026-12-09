@@ -9,8 +9,12 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'config/environment/environment.dart';
 import 'core/const/constants.dart';
 import 'core/data_models/call/call_data.dart';
+import 'core/events/events_client.dart';
 import 'core/di/service_locator.dart';
 import 'core/logger/logger.dart';
+import 'core/managers/push/incoming_call_notifier.dart';
+import 'core/managers/push/push_gateway.dart';
+import 'core/managers/push/push_manager.dart';
 import 'core/router/navigator.dart';
 import 'localization/localizations_delegate.dart';
 import 'ui/auth/cubit/auth_cubit.dart';
@@ -30,10 +34,20 @@ Future<void> run(Environment env) async {
       await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
       setUpServiceLocator(env);
       Logger.log(tag: LogTag.app, message: 'server ${env.serverUrl}');
+      await _startPush();
       runApp(const CallApp());
     },
     reportCrash,
   );
+}
+
+/// Without Firebase settings the app still runs and rings while it is open.
+Future<void> _startPush() async {
+  try {
+    await serviceLocator<PushGateway>().init();
+  } catch (e) {
+    Logger.log(tag: LogTag.app, message: 'push is off: $e');
+  }
 }
 
 void reportCrash(Object exception, StackTrace stack) =>
@@ -95,14 +109,21 @@ class AppListeners extends StatelessWidget {
               if (state is AuthSignedIn) {
                 context.read<LinkCubit>().connect();
                 context.read<ConnectionsCubit>().load();
+                unawaited(serviceLocator<PushManager>().start());
                 Routes.navigatorKey.currentState!.pushNamedAndRemoveUntil(Routes.home, (_) => false);
               } else {
+                unawaited(serviceLocator<PushManager>().stop());
                 unawaited(context.read<LinkCubit>().disconnect());
                 unawaited(context.read<CallCubit>().reset());
                 context.read<ConnectionsCubit>().reset();
                 Routes.navigatorKey.currentState!.pushNamedAndRemoveUntil(Routes.login, (_) => false);
               }
             },
+          ),
+          // A registration that failed while the network was down is tried again when the link is back.
+          BlocListener<LinkCubit, LinkStatus>(
+            listenWhen: (before, now) => now == LinkStatus.online,
+            listener: (context, _) => unawaited(serviceLocator<PushManager>().retry()),
           ),
           BlocListener<CallCubit, CallState>(
             listenWhen: (before, now) => (before is CallIdle) != (now is CallIdle),
@@ -111,6 +132,8 @@ class AppListeners extends StatelessWidget {
               if (state is CallIdle) {
                 navigator.popUntil((route) => route.settings.name != Routes.call);
               } else {
+                // The call is on screen, so the notification that brought the person here is done.
+                unawaited(serviceLocator<IncomingCallNotifier>().cancelAll());
                 navigator.pushNamed(Routes.call);
               }
             },

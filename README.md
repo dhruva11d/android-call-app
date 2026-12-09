@@ -51,3 +51,7 @@ The test against a real server is skipped unless you give it one:
 ```
 flutter test test/live --dart-define=CALL_TEST_SERVER=http://127.0.0.1:8099
 ```
+
+## Push (Firebase)
+
+`android/app/google-services.json` is not in git (it names the Firebase project). Without it the build fails. Create it with `firebase apps:sdkconfig ANDROID <app id> --project <project> --out android/app/google-services.json`. Do not upgrade `firebase_messaging` to 17 yet: it hands out a Firebase installation ID instead of the token the server's push sender is tested with.

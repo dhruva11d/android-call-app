@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../../../../core/const/constants.dart';
 import '../../../../core/data_models/call/call_data.dart';
 import '../../../../localization/language/languages.dart';
 import '../../../theme/theme_const.dart';
@@ -17,16 +20,29 @@ class CallScreen extends StatefulWidget {
 }
 
 class _CallScreenState extends State<CallScreen> {
+  Timer? _closeTimer;
+
   @override
   void initState() {
     super.initState();
     WakelockPlus.enable();
+    // The call may already be over when this screen opens, for example "they are in another call".
+    _closeSoonIfOver(context.read<CallCubit>().state);
   }
 
   @override
   void dispose() {
+    _closeTimer?.cancel();
     WakelockPlus.disable();
     super.dispose();
+  }
+
+  /// A finished call leaves the screen by itself, so the person who did not hang up is not left on it.
+  void _closeSoonIfOver(CallState state) {
+    if (state is! CallOver) return;
+    final cubit = context.read<CallCubit>();
+    _closeTimer?.cancel();
+    _closeTimer = Timer(Constants.endedScreenTime, cubit.dismiss);
   }
 
   @override
@@ -37,13 +53,17 @@ class _CallScreenState extends State<CallScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) context.read<CallCubit>().dismiss();
       },
-      child: Scaffold(
-        backgroundColor: ThemeConst.callBackground,
-        body: DefaultTextStyle(
-          style: TextStyle(color: Colors.white, fontSize: 16.sp),
-          child: BlocBuilder<CallCubit, CallState>(
-            builder: (context, call) => BlocBuilder<MediaCubit, MediaState>(
-              builder: (context, media) => _body(context, call, media),
+      child: BlocListener<CallCubit, CallState>(
+        listenWhen: (before, now) => before is! CallOver && now is CallOver,
+        listener: (_, state) => _closeSoonIfOver(state),
+        child: Scaffold(
+          backgroundColor: ThemeConst.callBackground,
+          body: DefaultTextStyle(
+            style: TextStyle(color: Colors.white, fontSize: 16.sp),
+            child: BlocBuilder<CallCubit, CallState>(
+              builder: (context, call) => BlocBuilder<MediaCubit, MediaState>(
+                builder: (context, media) => _body(context, call, media),
+              ),
             ),
           ),
         ),

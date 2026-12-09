@@ -22,4 +22,6 @@ abstract class RemoteDatasource {
   Future<Map<String, dynamic>> getCall(String accessToken, String callId);
 
   Future<void> deleteAccount(String accessToken, String password);
+
+  Future<void> registerDevice(String accessToken, String pushToken, String appVersion);
 }

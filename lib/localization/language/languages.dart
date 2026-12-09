@@ -65,6 +65,10 @@ abstract class Languages {
 
   String get incomingCall;
 
+  String get incomingCallsChannel;
+
+  String get incomingCallsChannelDescription;
+
   String get connecting;
 
   String get reconnecting;

@@ -46,3 +46,6 @@ app.*.map.json
 
 # APKs built by build-apk.ps1
 /dist/
+
+# Firebase settings for this build, kept out of git like the other keys
+/android/app/google-services.json

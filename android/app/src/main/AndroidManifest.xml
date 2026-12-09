@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- allowBackup is off because the saved login is encrypted with a key that never leaves the phone.
          Cleartext HTTP is allowed because the server is reached only inside Tailscale, which encrypts it.
          Do not point this app at a server over the open internet without HTTPS. -->

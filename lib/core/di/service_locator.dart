@@ -15,6 +15,9 @@ import '../events/events_client.dart';
 import '../http_client/dio_client.dart';
 import '../managers/media/sfu_client.dart';
 import '../managers/media/webrtc_media_engine.dart';
+import '../managers/push/incoming_call_notifier.dart';
+import '../managers/push/push_gateway.dart';
+import '../managers/push/push_manager.dart';
 import '../managers/session/session_manager.dart';
 import '../repository/repository.dart';
 import '../repository/repository_implementation.dart';
@@ -38,6 +41,9 @@ void setUpServiceLocator(Environment env) {
         stillSignedIn: () => _stillSignedIn(repository),
       );
     })
+    ..registerLazySingleton<PushGateway>(FirebasePushGateway.new)
+    ..registerLazySingleton<IncomingCallNotifier>(LocalIncomingCallNotifier.new)
+    ..registerLazySingleton<PushManager>(() => PushManager(gateway: serviceLocator(), repository: serviceLocator()))
     ..registerLazySingleton<SfuClient>(() => SfuClient(serviceLocator()))
     ..registerLazySingleton<MediaCubit>(() => MediaCubit(sfu: serviceLocator(), createEngine: WebRtcMediaEngine.new))
     ..registerLazySingleton<CallCubit>(() {
