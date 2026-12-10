@@ -6,6 +6,7 @@ import 'package:call_app/core/datasource/local/local_datasource.dart';
 import 'package:call_app/core/di/service_locator.dart';
 import 'package:call_app/core/events/events_client.dart';
 import 'package:call_app/core/http_client/dio_client.dart';
+import 'package:call_app/core/managers/device/device_platform.dart';
 import 'package:call_app/core/managers/push/incoming_call_notifier.dart';
 import 'package:call_app/core/managers/push/push_gateway.dart';
 import 'package:call_app/runner.dart';
@@ -23,6 +24,7 @@ void main() {
   late FakeHttp http;
   late FakePushGateway gateway;
   late FakeIncomingCallNotifier notifier;
+  late FakeDevicePlatform device;
 
   setUp(() async {
     await serviceLocator.reset();
@@ -36,9 +38,11 @@ void main() {
         });
     gateway = FakePushGateway();
     notifier = FakeIncomingCallNotifier();
+    device = FakeDevicePlatform();
     serviceLocator
       ..registerLazySingleton<DioClient>(() => http.client)
       ..registerLazySingleton<LocalDatasource>(MemoryLocalDatasource.new)
+      ..registerLazySingleton<DevicePlatform>(() => device)
       ..registerLazySingleton<PushGateway>(() => gateway)
       ..registerLazySingleton<IncomingCallNotifier>(() => notifier)
       ..registerLazySingleton<EventsClient>(() => socketServer.client(
@@ -76,7 +80,9 @@ void main() {
     await pumps(tester);
     expect(find.text('Incoming call'), findsOneWidget);
     expect(find.text('Accept'), findsOneWidget);
-    expect(notifier.cancelled, greaterThan(0), reason: 'a call on screen removes its notification');
+    expect(notifier.cancelled, contains('c1'), reason: 'a call on screen removes its notification');
+    expect(device.ringing, isTrue, reason: 'on screen, the app itself rings');
+    expect(device.overLockScreen, isTrue);
 
     await tester.tap(find.byIcon(Icons.call_end));
     await pumps(tester);
@@ -85,11 +91,13 @@ void main() {
         {'type': 'call.state', 'reply_to': declined['id'], 'call_id': 'c1', 'state': 'ended', 'end_reason': 'declined'});
     await pumps(tester);
     expect(find.text('Call declined.'), findsOneWidget);
+    expect(device.ringing, isFalse);
 
     await tester.tap(find.text('Close'));
     await pumps(tester);
     expect(find.text('Bob'), findsOneWidget);
     expect(find.text('Incoming call'), findsNothing);
+    expect(device.overLockScreen, isFalse, reason: 'without a call the contacts stay behind the lock screen');
 
     await tester.tap(find.byIcon(Icons.logout));
     await pumps(tester);
@@ -121,6 +129,103 @@ void main() {
     await pumps(tester);
     expect(find.text('Call cancelled.'), findsNothing);
     expect(find.text('Bob'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.logout));
+    await pumps(tester);
+  });
+
+  testWidgets('off screen the notification rings, on screen the app does', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const CallApp());
+    await pumps(tester);
+    await tester.enterText(find.byType(TextFormField).at(0), 'ravi');
+    await tester.enterText(find.byType(TextFormField).at(1), 'a long practice passphrase');
+    await tester.tap(find.byType(FilledButton));
+    await pumps(tester);
+    socketServer.socket.deliver({'type': 'hello.ok', 'open_call': null});
+    await pumps(tester);
+
+    void lifecycle(List<AppLifecycleState> steps) => steps.forEach(tester.binding.handleAppLifecycleStateChanged);
+    lifecycle([AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
+    socketServer.socket.deliver({'type': 'call.incoming', 'call_id': 'c1', 'from': bob});
+    await pumps(tester);
+    expect(device.ringing, isFalse);
+    expect(notifier.cancelled, isEmpty, reason: 'removing the notification would leave a backgrounded phone silent');
+
+    lifecycle([AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await pumps(tester);
+    expect(device.ringing, isTrue);
+    expect(notifier.cancelled, contains('c1'));
+
+    socketServer.socket.deliver({'type': 'call.state', 'call_id': 'c1', 'state': 'ended', 'end_reason': 'cancelled'});
+    await pumps(tester);
+    expect(device.ringing, isFalse);
+
+    await tester.pump(Constants.endedScreenTime);
+    await pumps(tester);
+    await tester.tap(find.byIcon(Icons.logout));
+    await pumps(tester);
+  });
+
+  testWidgets('the call service runs from answering to the end, and starts only on screen', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const CallApp());
+    await pumps(tester);
+    await tester.enterText(find.byType(TextFormField).at(0), 'ravi');
+    await tester.enterText(find.byType(TextFormField).at(1), 'a long practice passphrase');
+    await tester.tap(find.byType(FilledButton));
+    await pumps(tester);
+    socketServer.socket.deliver({'type': 'hello.ok', 'open_call': null});
+    await pumps(tester);
+    socketServer.socket.deliver({'type': 'call.incoming', 'call_id': 'c1', 'from': bob});
+    await pumps(tester);
+    expect(device.serviceFor, isNull, reason: 'a ringing call must not touch the camera or microphone');
+
+    void lifecycle(List<AppLifecycleState> steps) => steps.forEach(tester.binding.handleAppLifecycleStateChanged);
+    lifecycle([AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
+    socketServer.socket.deliver({'type': 'call.state', 'call_id': 'c1', 'state': 'connecting'});
+    await pumps(tester);
+    expect(device.serviceFor, isNull, reason: 'Android refuses to start it from the background');
+
+    lifecycle([AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await pumps(tester);
+    expect(device.serviceFor, 'Bob');
+
+    lifecycle([AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
+    await pumps(tester);
+    expect(device.serviceFor, 'Bob', reason: 'leaving the app must not stop it: that is what it is for');
+
+    lifecycle([AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    socketServer.socket.deliver({'type': 'call.state', 'call_id': 'c1', 'state': 'ended', 'end_reason': 'completed'});
+    await pumps(tester);
+    expect(device.serviceFor, isNull);
+
+    await tester.pump(Constants.endedScreenTime);
+    await pumps(tester);
+    await tester.tap(find.byIcon(Icons.logout));
+    await pumps(tester);
+  });
+
+  testWidgets('a phone that refuses full-screen calls says so and offers the setting', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    device.fullScreenAllowed = false;
+
+    await tester.pumpWidget(const CallApp());
+    await pumps(tester);
+    await tester.enterText(find.byType(TextFormField).at(0), 'ravi');
+    await tester.enterText(find.byType(TextFormField).at(1), 'a long practice passphrase');
+    await tester.tap(find.byType(FilledButton));
+    await pumps(tester);
+    await tester.tap(find.text('Allow'));
+    expect(device.settingsOpened, 1);
 
     await tester.tap(find.byIcon(Icons.logout));
     await pumps(tester);

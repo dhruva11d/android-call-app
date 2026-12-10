@@ -8,7 +8,12 @@ import 'incoming_call_push.dart';
 @pragma('vm:entry-point')
 Future<void> onBackgroundPush(RemoteMessage message) async {
   final now = DateTime.now();
+  final notifier = LocalIncomingCallNotifier();
   final call = IncomingCallPush.tryParse(message.data, now);
-  if (call == null) return;
-  await LocalIncomingCallNotifier().show(call, now);
+  if (call != null) return notifier.show(call, now);
+  final over = CancelledCallPush.tryParse(message.data);
+  if (over != null) {
+    await notifier.cancel(over.callId);
+    await notifier.showMissed(over);
+  }
 }

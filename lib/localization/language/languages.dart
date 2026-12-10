@@ -69,6 +69,16 @@ abstract class Languages {
 
   String get incomingCallsChannelDescription;
 
+  String get missedCall;
+
+  String get missedCallsChannel;
+
+  String get fullScreenBlocked;
+
+  String get allow;
+
+  String get callInProgress;
+
   String get connecting;
 
   String get reconnecting;

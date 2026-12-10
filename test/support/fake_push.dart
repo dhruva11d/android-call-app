@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:call_app/core/managers/device/device_platform.dart';
 import 'package:call_app/core/managers/push/incoming_call_notifier.dart';
 import 'package:call_app/core/managers/push/incoming_call_push.dart';
 import 'package:call_app/core/managers/push/push_gateway.dart';
@@ -27,11 +28,48 @@ class FakePushGateway implements PushGateway {
 }
 
 class FakeIncomingCallNotifier implements IncomingCallNotifier {
-  int cancelled = 0;
+  final cancelled = <String>[];
 
   @override
   Future<void> show(IncomingCallPush call, DateTime now) async {}
 
   @override
-  Future<void> cancelAll() async => cancelled++;
+  Future<void> showMissed(CancelledCallPush call) async {}
+
+  @override
+  Future<void> cancel(String callId) async => cancelled.add(callId);
+}
+
+/// Stands where Android would be.
+class FakeDevicePlatform implements DevicePlatform {
+  bool ringing = false;
+  bool overLockScreen = false;
+  bool fullScreenAllowed = true;
+  int settingsOpened = 0;
+
+  @override
+  Future<void> startRinging() async => ringing = true;
+
+  @override
+  Future<void> stopRinging() async => ringing = false;
+
+  @override
+  Future<void> setCallOnLockScreen(bool allowed) async => overLockScreen = allowed;
+
+  String? serviceFor;
+
+  @override
+  Future<bool> startCallService({required String title, required String text}) async {
+    serviceFor = title;
+    return true;
+  }
+
+  @override
+  Future<void> stopCallService() async => serviceFor = null;
+
+  @override
+  Future<bool> canShowFullScreen() async => fullScreenAllowed;
+
+  @override
+  Future<void> openFullScreenSettings() async => settingsOpened++;
 }

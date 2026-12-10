@@ -12,7 +12,6 @@ import 'core/data_models/call/call_data.dart';
 import 'core/events/events_client.dart';
 import 'core/di/service_locator.dart';
 import 'core/logger/logger.dart';
-import 'core/managers/push/incoming_call_notifier.dart';
 import 'core/managers/push/push_gateway.dart';
 import 'core/managers/push/push_manager.dart';
 import 'core/router/navigator.dart';
@@ -20,6 +19,7 @@ import 'localization/localizations_delegate.dart';
 import 'ui/auth/cubit/auth_cubit.dart';
 import 'ui/call/cubit/call_cubit.dart';
 import 'ui/call/cubit/media_cubit.dart';
+import 'ui/call/ui/widgets/call_device_watcher.dart';
 import 'ui/connections/cubit/connections_cubit.dart';
 import 'ui/connections/cubit/link_cubit.dart';
 import 'ui/splash/splash_screen.dart';
@@ -132,8 +132,6 @@ class AppListeners extends StatelessWidget {
               if (state is CallIdle) {
                 navigator.popUntil((route) => route.settings.name != Routes.call);
               } else {
-                // The call is on screen, so the notification that brought the person here is done.
-                unawaited(serviceLocator<IncomingCallNotifier>().cancelAll());
                 navigator.pushNamed(Routes.call);
               }
             },
@@ -147,7 +145,7 @@ class AppListeners extends StatelessWidget {
             },
           ),
         ],
-        child: child,
+        child: CallDeviceWatcher(child: child),
       );
 
   static bool _isActive(CallState s) => s is CallOngoing && s.call.phase == CallPhase.active;

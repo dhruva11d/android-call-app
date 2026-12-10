@@ -37,4 +37,12 @@ void main() {
     final push = IncomingCallPush.tryParse(data(name: 'M' * 500), now)!;
     expect(push.callerName.length, 60);
   });
+
+  test('a called-off ring names the call and the caller, and anything else is not one', () {
+    final over = CancelledCallPush.tryParse(const {'type': 'cancel_call', 'call_id': 'c1', 'caller_name': 'Meena'})!;
+    expect((over.callId, over.callerName), ('c1', 'Meena'));
+    expect(CancelledCallPush.tryParse(data()), isNull);
+    expect(CancelledCallPush.tryParse(const {'type': 'cancel_call', 'call_id': '', 'caller_name': 'Meena'}), isNull);
+    expect(IncomingCallPush.tryParse(const {'type': 'cancel_call', 'call_id': 'c1', 'caller_name': 'Meena'}, now), isNull);
+  });
 }

@@ -102,6 +102,21 @@ class LanguageEn extends Languages {
   String get incomingCallsChannelDescription => 'Rings when someone calls you while the app is closed.';
 
   @override
+  String get missedCall => 'Missed call';
+
+  @override
+  String get missedCallsChannel => 'Missed calls';
+
+  @override
+  String get fullScreenBlocked => 'Calls cannot open full screen on this phone.';
+
+  @override
+  String get allow => 'Allow';
+
+  @override
+  String get callInProgress => 'Call in progress';
+
+  @override
   String get connecting => 'Connecting…';
 
   @override

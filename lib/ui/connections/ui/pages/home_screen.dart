@@ -10,6 +10,7 @@ import '../../../auth/cubit/auth_cubit.dart';
 import '../../../call/cubit/call_cubit.dart';
 import '../../cubit/connections_cubit.dart';
 import '../../cubit/link_cubit.dart';
+import '../widgets/full_screen_banner.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -92,6 +93,7 @@ class HomeScreen extends StatelessWidget {
         body: Column(
           children: [
             const _LinkBanner(),
+            const FullScreenBanner(),
             Expanded(
               child: BlocBuilder<ConnectionsCubit, ConnectionsState>(
                 builder: (context, state) => RefreshIndicator(

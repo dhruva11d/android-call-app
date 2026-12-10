@@ -13,6 +13,7 @@ import '../datasource/remote/remote_datasource.dart';
 import '../datasource/remote/remote_datasource_implementation.dart';
 import '../events/events_client.dart';
 import '../http_client/dio_client.dart';
+import '../managers/device/device_platform.dart';
 import '../managers/media/sfu_client.dart';
 import '../managers/media/webrtc_media_engine.dart';
 import '../managers/push/incoming_call_notifier.dart';
@@ -41,6 +42,7 @@ void setUpServiceLocator(Environment env) {
         stillSignedIn: () => _stillSignedIn(repository),
       );
     })
+    ..registerLazySingleton<DevicePlatform>(AndroidDevicePlatform.new)
     ..registerLazySingleton<PushGateway>(FirebasePushGateway.new)
     ..registerLazySingleton<IncomingCallNotifier>(LocalIncomingCallNotifier.new)
     ..registerLazySingleton<PushManager>(() => PushManager(gateway: serviceLocator(), repository: serviceLocator()))
