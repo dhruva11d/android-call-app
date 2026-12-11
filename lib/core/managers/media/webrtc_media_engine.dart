@@ -69,7 +69,20 @@ class WebRtcMediaEngine implements MediaEngine {
       ),
     );
     await _preferVp8(video);
+    await _preferSmoothMotion(video.sender);
     return _offer(pc);
+  }
+
+  /// On a busy phone or a weak link a softer picture is better than a jerky one.
+  Future<void> _preferSmoothMotion(RTCRtpSender sender) async {
+    try {
+      final parameters = sender.parameters;
+      parameters.degradationPreference = RTCDegradationPreference.MAINTAIN_FRAMERATE;
+      await sender.setParameters(parameters);
+    } catch (e) {
+      // The call works without it, so it must not stop the join.
+      Logger.log(tag: LogTag.media, message: 'frame rate preference not set: ${e.runtimeType}');
+    }
   }
 
   /// Phone hardware H.264 encoders often cannot send simulcast; the software VP8 encoder can.

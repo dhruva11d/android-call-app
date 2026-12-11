@@ -37,7 +37,10 @@ class _StatsPanelState extends State<StatsPanel> {
     setState(() {
       _timer = Timer.periodic(const Duration(seconds: 1), (timer) async {
         final lines = await cubit.stats();
-        if (mounted && timer.isActive) setState(() => _lines = lines);
+        if (!mounted || !timer.isActive) return;
+        // Also to the phone's log, in release builds too, so a PC can record a test over adb. Numbers only.
+        if (lines.isNotEmpty) debugPrint('STATS ${lines.join(' | ')}');
+        setState(() => _lines = lines);
       });
     });
   }
