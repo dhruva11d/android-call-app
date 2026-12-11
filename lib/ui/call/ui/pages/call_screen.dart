@@ -11,6 +11,7 @@ import '../../../../localization/language/languages.dart';
 import '../../../theme/theme_const.dart';
 import '../../cubit/call_cubit.dart';
 import '../../cubit/media_cubit.dart';
+import '../widgets/stats_panel.dart';
 
 class CallScreen extends StatefulWidget {
   const CallScreen({super.key});
@@ -115,6 +116,7 @@ class _CallScreenState extends State<CallScreen> {
                   ],
                 ),
                 const Spacer(),
+                if (state is CallOngoing) const StatsPanel(),
                 _actions(context, state, media),
               ],
             ),

@@ -30,6 +30,9 @@ abstract class MediaEngine {
 
   Future<void> switchCamera();
 
+  /// Lines for the on-screen statistics panel.
+  Future<List<String>> stats();
+
   Widget localView();
 
   Widget remoteView();

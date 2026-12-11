@@ -4,11 +4,13 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../../logger/logger.dart';
+import 'call_stats.dart';
 import 'media_engine.dart';
 
 class WebRtcMediaEngine implements MediaEngine {
   final _localRenderer = RTCVideoRenderer();
   final _remoteRenderer = RTCVideoRenderer();
+  final _stats = CallStatsReader();
 
   MediaStream? _local;
   RTCPeerConnection? _publisher;
@@ -138,6 +140,15 @@ class WebRtcMediaEngine implements MediaEngine {
     final tracks = _local?.getVideoTracks() ?? <MediaStreamTrack>[];
     if (tracks.isNotEmpty) await Helper.switchCamera(tracks.first);
   }
+
+  @override
+  Future<List<String>> stats() async {
+    if (_closed) return const [];
+    return _stats.read(await _rows(_publisher), await _rows(_subscriber), DateTime.now());
+  }
+
+  Future<List<StatRow>> _rows(RTCPeerConnection? pc) async =>
+      [for (final r in await pc?.getStats() ?? <StatsReport>[]) (type: r.type, values: r.values)];
 
   @override
   Widget localView() =>

@@ -17,19 +17,28 @@ if ($Server) {
 }
 
 Set-Location $PSScriptRoot
-flutter build apk --debug -t lib/main_dev.dart --dart-define=CALL_SERVER="$url"
+if ($Server) {
+  # The APK that gets shared: release, so it is small enough to send, with both ARM kinds so one file fits every phone.
+  flutter build apk --release --target-platform "android-arm,android-arm64" -t lib/main_prod.dart --dart-define=CALL_SERVER="$url"
+  $built = "app-release.apk"
+  $codeEntry = "lib/arm64-v8a/libapp.so"
+} else {
+  flutter build apk --debug -t lib/main_dev.dart --dart-define=CALL_SERVER="$url"
+  $built = "app-debug.apk"
+  $codeEntry = "assets/flutter_assets/kernel_blob.bin"
+}
 if ($LASTEXITCODE -ne 0) { throw "flutter build failed" }
 
 # Copied out of build\, where the next Run in Android Studio writes an APK with another server address.
 New-Item -ItemType Directory -Force "$PSScriptRoot\dist" | Out-Null
 $apk = "$PSScriptRoot\dist\$name"
-Copy-Item "$PSScriptRoot\build\app\outputs\flutter-apk\app-debug.apk" $apk -Force
+Copy-Item "$PSScriptRoot\build\app\outputs\flutter-apk\$built" $apk -Force
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::OpenRead($apk)
 try {
   $code = New-Object IO.MemoryStream
-  $zip.GetEntry("assets/flutter_assets/kernel_blob.bin").Open().CopyTo($code)
+  $zip.GetEntry($codeEntry).Open().CopyTo($code)
   $found = [Text.Encoding]::GetEncoding(28591).GetString($code.ToArray()).Contains($url)
 } finally { $zip.Dispose() }
 if (-not $found) { Remove-Item $apk; throw "The built APK does not contain $url. Stop any run in Android Studio and try again." }

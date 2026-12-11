@@ -122,6 +122,16 @@ class MediaCubit extends Cubit<MediaState> implements MediaSession {
 
   Future<void> switchCamera() async => _engine?.switchCamera();
 
+  Future<List<String>> stats() async {
+    try {
+      return await _engine?.stats() ?? const [];
+    } catch (e) {
+      // The connection can close between asking and answering.
+      Logger.log(tag: LogTag.media, message: 'no statistics: ${e.runtimeType}');
+      return const [];
+    }
+  }
+
   @override
   Future<void> leave() async {
     _generation++;

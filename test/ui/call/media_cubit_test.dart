@@ -53,6 +53,9 @@ class FakeEngine implements MediaEngine {
   Future<void> switchCamera() async {}
 
   @override
+  Future<List<String>> stats() async => const [];
+
+  @override
   Widget localView() => const SizedBox();
 
   @override
