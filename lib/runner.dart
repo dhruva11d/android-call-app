@@ -12,6 +12,7 @@ import 'core/data_models/call/call_data.dart';
 import 'core/events/events_client.dart';
 import 'core/di/service_locator.dart';
 import 'core/logger/logger.dart';
+import 'core/managers/media/audio_setup.dart';
 import 'core/managers/push/push_gateway.dart';
 import 'core/managers/push/push_manager.dart';
 import 'core/router/navigator.dart';
@@ -32,6 +33,7 @@ Future<void> run(Environment env) async {
       WidgetsFlutterBinding.ensureInitialized();
       if (env.serverUrl.isEmpty) throw StateError('build with --dart-define=CALL_SERVER=http://ADDRESS:8099');
       await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+      await setUpAudio();
       setUpServiceLocator(env);
       Logger.log(tag: LogTag.app, message: 'server ${env.serverUrl}');
       await _startPush();
