@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../../logger/logger.dart';
+import 'audio_sdp.dart';
 import 'call_stats.dart';
 import 'media_engine.dart';
 
@@ -49,11 +50,12 @@ class WebRtcMediaEngine implements MediaEngine {
   Future<String> createPublishOffer() async {
     final pc = _publisher = await _connection('publisher');
     final stream = _local!;
-    await pc.addTransceiver(
+    final audio = await pc.addTransceiver(
       track: stream.getAudioTracks().first,
       kind: RTCRtpMediaType.RTCRtpMediaTypeAudio,
       init: RTCRtpTransceiverInit(direction: TransceiverDirection.SendOnly, streams: [stream]),
     );
+    await _preferRedundantAudio(audio);
     final video = await pc.addTransceiver(
       track: stream.getVideoTracks().first,
       kind: RTCRtpMediaType.RTCRtpMediaTypeVideo,
@@ -71,6 +73,19 @@ class WebRtcMediaEngine implements MediaEngine {
     await _preferVp8(video);
     await _preferSmoothMotion(video.sender);
     return _offer(pc);
+  }
+
+  /// Each voice packet then carries the one before it too, so one lost packet is not heard.
+  Future<void> _preferRedundantAudio(RTCRtpTransceiver transceiver) async {
+    try {
+      final codecs = (await getRtpSenderCapabilities('audio')).codecs ?? [];
+      final red = [for (final c in codecs) if (c.mimeType.toLowerCase() == 'audio/red') c];
+      if (red.isEmpty) return;
+      await transceiver.setCodecPreferences([...red, ...codecs.where((c) => !red.contains(c))]);
+    } catch (e) {
+      // The call works without it, so it must not stop the join.
+      Logger.log(tag: LogTag.media, message: 'redundant audio not set: ${e.runtimeType}');
+    }
   }
 
   /// On a busy phone or a weak link a softer picture is better than a jerky one.
@@ -128,7 +143,8 @@ class WebRtcMediaEngine implements MediaEngine {
     pc.onIceGatheringState = (state) {
       if (state == RTCIceGatheringState.RTCIceGatheringStateComplete && !gathered.isCompleted) gathered.complete();
     };
-    await pc.setLocalDescription(await pc.createOffer());
+    final created = await pc.createOffer();
+    await pc.setLocalDescription(RTCSessionDescription(askForAudioResends(created.sdp!), created.type));
     // Whatever has been found after 3 s is used: one slow network interface must not stall the call.
     await gathered.future.timeout(const Duration(seconds: 3), onTimeout: () {});
     return (await pc.getLocalDescription())!.sdp!;

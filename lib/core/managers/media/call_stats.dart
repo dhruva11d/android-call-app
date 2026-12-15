@@ -27,6 +27,9 @@ class CallStatsReader {
       lines.add('send $name ${_size(v)} ${_whole(v['framesPerSecond'])}fps ${kbps}kbps '
           'limit:${v['qualityLimitationReason'] ?? '-'}');
     }
+    for (final row in rows.where((r) => _isAudio(r, 'outbound-rtp'))) {
+      lines.add('voice sent ${_kbps(_change('voiceSent', row.values['bytesSent']), seconds)}kbps');
+    }
     return lines;
   }
 
@@ -45,6 +48,18 @@ class CallStatsReader {
         ..add('got ${_size(v)} ${_whole(v['framesPerSecond'])}fps ${kbps}kbps')
         ..add('lost $lossPercent%  dropped ${_whole(v['framesDropped'])}  freezes ${_whole(v['freezeCount'])}')
         ..add('buffer ${bufferMs}ms');
+    }
+    // Concealed: sound the receiver had to guess because it did not arrive. This is what "robotic" is.
+    for (final row in rows.where((r) => _isAudio(r, 'inbound-rtp'))) {
+      final v = row.values;
+      final kbps = _kbps(_change('voice', v['bytesReceived']), seconds);
+      final samples = _change('samples', v['totalSamplesReceived']);
+      final concealed = _change('concealed', v['concealedSamples']);
+      final guessed = samples == null || concealed == null || samples == 0 ? '-' : (100 * concealed / samples).toStringAsFixed(1);
+      final waited = _change('voiceWait', v['jitterBufferDelay']);
+      final played = _change('voicePlayed', v['jitterBufferEmittedCount']);
+      final bufferMs = waited == null || played == null || played == 0 ? '-' : (1000 * waited / played).round().toString();
+      lines.add('voice ${kbps}kbps guessed $guessed% lost ${_whole(v['packetsLost'])} buffer ${bufferMs}ms');
     }
     for (final row in rows) {
       final rtt = _num(row.values['currentRoundTripTime']);
@@ -67,6 +82,9 @@ class CallStatsReader {
 
   static bool _isVideo(StatRow row, String type) =>
       row.type == type && (row.values['kind'] ?? row.values['mediaType']) == 'video';
+
+  static bool _isAudio(StatRow row, String type) =>
+      row.type == type && (row.values['kind'] ?? row.values['mediaType']) == 'audio';
 
   static num? _num(Object? value) => value is num ? value : num.tryParse('$value');
 
