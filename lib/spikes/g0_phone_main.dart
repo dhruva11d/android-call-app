@@ -1,4 +1,4 @@
-// G0-e phone half (docs/group-call/reports/G0.md in the server repo): a throwaway test agent, not part of the app.
+// G0-e and G0-b phone halves (docs/group-call/reports/G0.md in the server repo): a throwaway test agent, not part of the app.
 // It asks the lab server on the PC for a test (through `adb reverse tcp:18090 tcp:18090`), runs it with the plugin's native
 // frame encryptor and posts what happened. Build: flutter build apk --debug -t lib/spikes/g0_phone_main.dart
 //
@@ -22,6 +22,14 @@ final _status = ValueNotifier<String>('starting');
 final _tick = ValueNotifier<int>(0);
 final _local = RTCVideoRenderer();
 final _remote = RTCVideoRenderer();
+final _grid = List.generate(9, (_) => RTCVideoRenderer()); // G0-b: one tile per seat
+
+// RTCVideoView reads renderer.renderVideo only when it is built (not inside its own ValueListenableBuilder),
+// so without this wrapper a view built before srcObject was set stays empty for ever.
+Widget _tile(RTCVideoRenderer r, {bool mirror = false}) => ValueListenableBuilder<RTCVideoValue>(
+      valueListenable: r,
+      builder: (_, __, ___) => RTCVideoView(r, mirror: mirror),
+    );
 
 void _log(String m) {
   debugPrint('G0E $m');
@@ -173,6 +181,12 @@ Future<void> _prefer(RTCRtpTransceiver t, List<RTCRtpCodecCapability> caps, List
   await t.setCodecPreferences([...first, ...caps.where((c) => !first.contains(c))]);
 }
 
+// Keep only these codecs on a line (what the plan calls "trim"); the offer gets much smaller.
+Future<void> _only(RTCRtpTransceiver t, List<RTCRtpCodecCapability> caps, List<String> mimes) async {
+  final keep = [for (final c in caps) if (mimes.contains(c.mimeType.toLowerCase())) c];
+  if (keep.isNotEmpty) await t.setCodecPreferences(keep);
+}
+
 // Not trickle: the lab takes one offer and gives one answer, so wait for the candidates (at most 6 s).
 Future<void> _gathered(RTCPeerConnection pc, Future<void> Function() start) async {
   final done = Completer<void>();
@@ -312,6 +326,184 @@ Future<Map<String, Object?>> _view(Map<String, dynamic> cmd) async {
   }
 }
 
+List<String?> _mids(String? sdp) => [for (final m in RegExp(r'a=mid:(\S+)').allMatches(sdp ?? '')) m.group(1)];
+
+// G0-b phone: n pictures at once (slot k shows publisher k, in tile k). Checks the line numbers (mid), the seat ids, and the pictures
+// and audio packets per second of every slot. No encryption here.
+Future<Map<String, Object?>> _gridTest(Map<String, dynamic> cmd) async {
+  final n = _n(cmd['n'] ?? 9).toInt().clamp(1, 9);
+  final hold = _n(cmd['secs'] ?? 10).toInt();
+  final trim = cmd['trim'] == true;
+  final list = cmd['rids'];
+  final rids = <String>[
+    for (var k = 0; k < n; k++) (list is List && k < list.length ? list[k] as String : (cmd['rid'] as String? ?? 'h')),
+  ];
+  final rep = <String, Object?>{'test': 'grid', 'n': n, 'rids': rids, 'trim': trim};
+  final pc = await createPeerConnection({'sdpSemantics': 'unified-plan'});
+  final clock = Stopwatch()..start();
+  final tracks = <Object?>[];
+  pc.onConnectionState = (s) {
+    _log('grid ${s.name}');
+    if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) rep['connectedMs'] ??= clock.elapsedMilliseconds;
+  };
+  pc.onTrack = (e) {
+    final id = e.streams.isEmpty ? null : e.streams.first.id;
+    tracks.add({'mid': e.transceiver?.mid, 'kind': e.track.kind, 'stream': id});
+    final m = id == null ? null : RegExp(r'^seat(\d+)$').firstMatch(id);
+    if (m != null && e.track.kind == 'video') {
+      final k = int.parse(m.group(1)!);
+      if (k < _grid.length) unawaited(_grid[k].setSrcObject(stream: e.streams.first, trackId: e.track.id));
+    }
+  };
+  try {
+    final audio = <RTCRtpTransceiver>[];
+    final video = <RTCRtpTransceiver>[];
+    final init = RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly);
+    for (var i = 0; i < 10; i++) {
+      audio.add(await pc.addTransceiver(kind: RTCRtpMediaType.RTCRtpMediaTypeAudio, init: init));
+    }
+    for (var i = 0; i < 10; i++) {
+      video.add(await pc.addTransceiver(kind: RTCRtpMediaType.RTCRtpMediaTypeVideo, init: init));
+    }
+    if (trim) {
+      final ac = (await getRtpReceiverCapabilities('audio')).codecs ?? [];
+      final vc = (await getRtpReceiverCapabilities('video')).codecs ?? [];
+      for (final x in audio) {
+        await _only(x, ac, ['audio/opus']);
+      }
+      for (final x in video) {
+        await _only(x, vc, ['video/vp8']);
+      }
+    }
+    final offer = await pc.createOffer();
+    rep['offerBytes'] = offer.sdp?.length;
+    rep['offerMids'] = _mids(offer.sdp);
+    final answer = await _exchange(pc, '/down', offer);
+    rep['answerBytes'] = (answer['sdp'] as String).length;
+    rep['answerMids'] = _mids(answer['sdp'] as String);
+    rep['negotiatedMs'] = clock.elapsedMilliseconds;
+    rep['transceiverMids'] = [for (final x in await pc.getTransceivers()) x.mid];
+
+    final wait = Stopwatch()..start();
+    for (;;) {
+      final s = await _send('GET', '/stats') as Map<String, dynamic>;
+      final pubs = s['pubs'] as Map<String, dynamic>;
+      var up = 0;
+      for (var k = 0; k < n; k++) {
+        final p = pubs['$k'] as Map<String, dynamic>?;
+        if (p != null && _n((p['audio'] as Map)['packets']) >= 20) up++;
+      }
+      if (up == n) break;
+      if (wait.elapsedMilliseconds > 90000) throw 'only $up of $n publishers appeared';
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    rep['waitedForPublishersMs'] = wait.elapsedMilliseconds;
+
+    final assign = Stopwatch()..start();
+    for (var k = 0; k < n; k++) {
+      await _send('POST', '/slot?slot=$k&pub=$k&rid=${rids[k]}');
+    }
+    rep['assignedMs'] = assign.elapsedMilliseconds;
+    final firstMs = List<int>.filled(n, -1);
+    while (assign.elapsedMilliseconds < 25000 && firstMs.contains(-1)) {
+      for (var k = 0; k < n; k++) {
+        if (firstMs[k] >= 0) continue;
+        if (_n((await _inbound(video[k].receiver))['framesDecoded']) >= 1) firstMs[k] = assign.elapsedMilliseconds;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    rep['firstFrameMs'] = firstMs;
+    _log('grid first frames $firstMs');
+    await Future<void>.delayed(const Duration(seconds: 3));
+    rep['tiles'] = [
+      for (var k = 0; k < n; k++)
+        {'src': _grid[k].srcObject?.id, 'renderVideo': _grid[k].value.renderVideo, 'w': _grid[k].value.width, 'h': _grid[k].value.height},
+    ];
+
+    // One getStats call a second for all lines (18 calls a second slowed the phone and made each "second" 1.2 to 1.7 s long).
+    final vId = [for (var k = 0; k < n; k++) video[k].receiver.track?.id];
+    final aId = [for (var k = 0; k < n; k++) audio[k].receiver.track?.id];
+    var unmatched = 0;
+    Future<List<List<num>>> snap() async {
+      final v = List<num>.filled(n, 0);
+      final a = List<num>.filled(n, 0);
+      var seen = 0;
+      for (final r in await pc.getStats()) {
+        if (r.type != 'inbound-rtp') continue;
+        final id = '${r.values['trackIdentifier']}';
+        final fv = vId.indexOf(id);
+        final fa = aId.indexOf(id);
+        if (fv >= 0) {
+          v[fv] = _n(r.values['framesDecoded']);
+          seen++;
+        }
+        if (fa >= 0) {
+          a[fa] = _n(r.values['packetsReceived']);
+          seen++;
+        }
+      }
+      if (seen < 2 * n) unmatched++;
+      return [v, a];
+    }
+
+    var prev = await snap();
+    final fps = [for (var k = 0; k < n; k++) <num>[]];
+    final aps = [for (var k = 0; k < n; k++) <num>[]];
+    final tMs = <int>[clock.elapsedMilliseconds];
+    var slowestStatsMs = 0;
+    _log('grid hold');
+    for (var s = 0; s < hold; s++) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      final lap = Stopwatch()..start();
+      final cur = await snap();
+      if (lap.elapsedMilliseconds > slowestStatsMs) slowestStatsMs = lap.elapsedMilliseconds;
+      tMs.add(clock.elapsedMilliseconds);
+      for (var k = 0; k < n; k++) {
+        fps[k].add(cur[0][k] - prev[0][k]);
+        aps[k].add(cur[1][k] - prev[1][k]);
+      }
+      prev = cur;
+    }
+    _log('grid hold done');
+    rep['hold'] = {
+      'seconds': hold,
+      'sampleTimesMs': tMs,
+      'framesPerSample': fps,
+      'audioPacketsPerSample': aps,
+      'slowestStatsMs': slowestStatsMs,
+      'samplesMissingALine': unmatched,
+    };
+    rep['video'] = [for (var k = 0; k < n; k++) await _inbound(video[k].receiver)];
+    rep['audio'] = [for (var k = 0; k < n; k++) await _inbound(audio[k].receiver)];
+    rep['tracks'] = tracks;
+    rep['pair'] = await _pair(pc);
+    return rep;
+  } finally {
+    for (final r in _grid) {
+      r.srcObject = null;
+    }
+    await pc.close();
+  }
+}
+
+// G0-b phone: turn one simulcast layer off or on with setParameters. The plugin matches an encoding by its rid but also writes the
+// size and bit rate it is given, so each layer's own values are passed again (otherwise the default 1.0 would resize it).
+Future<void> _toggleLayer(RTCRtpSender s, String rid, bool active, List<Object?> events, Stopwatch clock, {bool bare = false}) async {
+  const cfg = {'q': [4.0, 150000], 'h': [2.0, 500000], 'f': [1.0, 1500000]};
+  final c = cfg[rid]!;
+  final name = '$rid-${active ? 'on' : 'off'}';
+  await _send('POST', '/phone/mark?name=$name-start');
+  final t = Stopwatch()..start();
+  final ok = await s.setParameters(RTCRtpParameters(
+    // bare = the break test: only rid and active, so the plugin's default scale of 1.0 is what it writes
+    encodings: [bare ? RTCRtpEncoding(rid: rid, active: active) : RTCRtpEncoding(rid: rid, active: active, scaleResolutionDownBy: c[0] as double, maxBitrate: c[1] as int)],
+  ));
+  final ms = t.elapsedMilliseconds;
+  await _send('POST', '/phone/mark?name=$name-done');
+  events.add({'rid': rid, 'active': active, 'bare': bare, 'ok': ok, 'setParametersMs': ms, 'atMs': clock.elapsedMilliseconds});
+  _log('layer $name ok=$ok in $ms ms');
+}
+
 Future<Map<String, Object?>> _publish(Map<String, dynamic> cmd) async {
   final id = _n(cmd['id'] ?? 5).toInt();
   final secs = _n(cmd['secs'] ?? 40).toInt();
@@ -365,9 +557,17 @@ Future<Map<String, Object?>> _publish(Map<String, dynamic> cmd) async {
     rep['negotiatedMs'] = clock.elapsedMilliseconds;
 
     final samples = <Object?>[];
+    final plan = cmd['layerPlan'] is List ? (cmd['layerPlan'] as List).cast<Map<String, dynamic>>() : const <Map<String, dynamic>>[];
+    final layerEvents = <Object?>[];
+    final layerTimeline = <Object?>[];
     for (var t = 0; t < secs; t++) {
       await Future<void>.delayed(const Duration(seconds: 1));
       if (t % 5 == 4) samples.add({'t': t + 1, 'video': await _outbound(video.sender)});
+      for (final step in plan) {
+        if (t + 1 == _n(step['off']).toInt()) await _toggleLayer(video.sender, step['rid'] as String, false, layerEvents, clock, bare: step['bare'] == true);
+        if (t + 1 == _n(step['on']).toInt()) await _toggleLayer(video.sender, step['rid'] as String, true, layerEvents, clock, bare: step['bare'] == true);
+      }
+      if (plan.isNotEmpty) layerTimeline.add({'t': t + 1, 'layers': await _outbound(video.sender)});
       if (encrypted && t + 1 == _n(cmd['rekeyAt'] ?? -1).toInt()) {
         await crypto.switchToKey1();
         rep['rekeyedAfterS'] = t + 1;
@@ -379,6 +579,10 @@ Future<Map<String, Object?>> _publish(Map<String, dynamic> cmd) async {
       }
     }
     rep['samples'] = samples;
+    if (plan.isNotEmpty) {
+      rep['layerEvents'] = layerEvents;
+      rep['layerTimeline'] = layerTimeline;
+    }
     rep['video'] = await _outbound(video.sender);
     rep['audio'] = await _outbound(audio.sender);
     rep['pair'] = await _pair(pc);
@@ -418,6 +622,7 @@ Future<void> _agent() async {
       final rep = switch (test) {
         'view' => await _view(cmd),
         'publish' => await _publish(cmd),
+        'grid' => await _gridTest(cmd),
         'info' => await _info(),
         _ => <String, Object?>{'test': test, 'error': 'unknown test'},
       };
@@ -439,6 +644,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await _local.initialize();
   await _remote.initialize();
+  for (final r in _grid) {
+    await r.initialize();
+  }
   runApp(const _App());
   unawaited(_agent());
 }
@@ -452,17 +660,33 @@ class _App extends StatelessWidget {
           body: SafeArea(
             child: Column(children: [
               ValueListenableBuilder<String>(valueListenable: _status, builder: (_, s, __) => Padding(padding: const EdgeInsets.all(8), child: Text('G0 phone spike: $s'))),
-              Expanded(
+              SizedBox(
+                height: 80,
                 child: ValueListenableBuilder<int>(
                   valueListenable: _tick,
-                  builder: (_, __, ___) => ListView(children: [for (final l in _lines) Text(l, style: const TextStyle(fontSize: 10))]),
+                  builder: (_, __, ___) => ListView(children: [for (final l in _lines.skip(_lines.length > 6 ? _lines.length - 6 : 0)) Text(l, style: const TextStyle(fontSize: 10))]),
+                ),
+              ),
+              Expanded(
+                child: GridView.count(
+                  crossAxisCount: 3,
+                  childAspectRatio: 16 / 9,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    for (var i = 0; i < 9; i++)
+                      Container(
+                        color: Colors.black,
+                        margin: const EdgeInsets.all(1),
+                        child: _tile(_grid[i]),
+                      ),
+                  ],
                 ),
               ),
               SizedBox(
-                height: 170,
+                height: 100,
                 child: Row(children: [
-                  Expanded(child: RTCVideoView(_local, mirror: true)),
-                  Expanded(child: RTCVideoView(_remote)),
+                  Expanded(child: _tile(_local, mirror: true)),
+                  Expanded(child: _tile(_remote)),
                 ]),
               ),
             ]),
