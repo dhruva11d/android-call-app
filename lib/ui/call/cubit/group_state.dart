@@ -86,6 +86,7 @@ class GroupState extends Equatable {
     this.showAll = false,
     this.view = const Layout(),
     this.invite,
+    this.limited = false,
   });
 
   /// The server offers group calls.
@@ -107,6 +108,9 @@ class GroupState extends Equatable {
   /// The join link, from when the host asks for it until they close it.
   final InviteLink? invite;
 
+  /// This network blocks UDP, so the server sends small pictures over TCP.
+  final bool limited;
+
   /// Ringing or talking, as far as this phone is concerned.
   bool get busy => call is GroupIncoming || call is GroupIn;
 
@@ -126,6 +130,7 @@ class GroupState extends Equatable {
     bool? showAll,
     Layout? view,
     InviteLink? Function()? invite,
+    bool? limited,
   }) =>
       GroupState(
         enabled: enabled ?? this.enabled,
@@ -141,9 +146,10 @@ class GroupState extends Equatable {
         showAll: showAll ?? this.showAll,
         view: view ?? this.view,
         invite: invite != null ? invite() : this.invite,
+        limited: limited ?? this.limited,
       );
 
   @override
   List<Object?> get props =>
-      [enabled, call, media, muted, cameraOff, hasLocal, pictures, dominant, active, pinned, showAll, view, invite];
+      [enabled, call, media, muted, cameraOff, hasLocal, pictures, dominant, active, pinned, showAll, view, invite, limited];
 }

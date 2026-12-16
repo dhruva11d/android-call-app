@@ -15,3 +15,39 @@ String askForAudioResends(String sdp) {
   }
   return out.join(eol);
 }
+
+/// [sdp] without redundant audio. An encrypted call must not negotiate it: the server would wrap the encrypted frames
+/// in it and no phone could open them. The offer is edited because the plugin ignores a refused codec preference.
+String withoutRedundantAudio(String sdp) {
+  final eol = sdp.contains('\r\n') ? '\r\n' : '\n';
+  final out = <String>[];
+  var section = <String>[];
+  void flush() {
+    final types = <String>{};
+    if (section.isNotEmpty && section.first.startsWith('m=audio')) {
+      for (final line in section) {
+        final match = RegExp(r'^a=rtpmap:(\d+) red/', caseSensitive: false).firstMatch(line);
+        if (match != null) types.add(match.group(1)!);
+      }
+    }
+    for (final line in section) {
+      if (types.isEmpty) {
+        out.add(line);
+      } else if (line.startsWith('m=audio')) {
+        final parts = line.split(' ');
+        out.add([...parts.take(3), ...parts.skip(3).where((t) => !types.contains(t))].join(' '));
+      } else {
+        final owner = RegExp(r'^a=(?:rtpmap|fmtp|rtcp-fb):(\d+) ').firstMatch(line)?.group(1);
+        if (owner == null || !types.contains(owner)) out.add(line);
+      }
+    }
+    section = <String>[];
+  }
+
+  for (final line in sdp.split(eol)) {
+    if (line.startsWith('m=')) flush();
+    section.add(line);
+  }
+  flush();
+  return out.join(eol);
+}

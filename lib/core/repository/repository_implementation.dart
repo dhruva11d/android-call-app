@@ -1,4 +1,5 @@
 import '../data_models/auth/session.dart';
+import '../data_models/call/device_key.dart';
 import '../data_models/connection/connection.dart';
 import '../datasource/remote/remote_datasource.dart';
 import '../managers/session/session_manager.dart';
@@ -52,6 +53,12 @@ class RepositoryImpl implements AppRepository {
   @override
   Future<void> deleteAccount(String password) =>
       sessionManager.authed((t) => remoteDatasource.deleteAccount(t, password));
+
+  @override
+  Future<List<DeviceKey>> e2eeKeys(String userId) => sessionManager.authed((t) => remoteDatasource.e2eeKeys(t, userId));
+
+  @override
+  Future<void> registerKeys(DeviceKey key) => sessionManager.authed((t) => remoteDatasource.registerKeys(t, key));
 
   @override
   Future<void> registerDevice(String pushToken, String appVersion) =>

@@ -4,6 +4,20 @@ import 'package:flutter_test/flutter_test.dart';
 StatRow row(String type, Map<String, Object> values) => (type: type, values: values);
 
 void main() {
+  test('the path follows the chosen pair to the way this end sends', () {
+    StatRow row(String type, String id, [Map<String, Object> more = const {}]) => (type: type, values: {'id': id, ...more});
+    final rows = [
+      row('transport', 't', {'selectedCandidatePairId': 'p2'}),
+      row('candidate-pair', 'p1', {'localCandidateId': 'u', 'nominated': true, 'state': 'succeeded'}),
+      row('candidate-pair', 'p2', {'localCandidateId': 'c'}),
+      row('local-candidate', 'u', {'protocol': 'udp'}),
+      row('local-candidate', 'c', {'protocol': 'tcp'}),
+    ];
+    expect(connectionPath(rows), 'tcp');
+    expect(connectionPath(rows.sublist(1)), 'udp');
+    expect(connectionPath(const []), isNull);
+  });
+
   test('rates, loss and buffer delay come from the difference between two readings', () {
     final reader = CallStatsReader();
     final start = DateTime(2026);

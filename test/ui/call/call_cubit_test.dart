@@ -16,7 +16,7 @@ class RecordingMedia implements MediaSession {
   int left = 0;
 
   @override
-  Future<void> join(MediaTicket ticket) async => joined.add(ticket);
+  Future<void> join(MediaTicket ticket, {bool encrypted = false}) async => joined.add(ticket);
 
   @override
   Future<void> leave() async => left++;

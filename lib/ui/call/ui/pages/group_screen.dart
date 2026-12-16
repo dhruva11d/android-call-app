@@ -9,10 +9,13 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../../core/const/constants.dart';
 import '../../../../core/data_models/call/group_call.dart';
 import '../../../../localization/language/languages.dart';
+import '../../../../core/managers/e2ee/key_manager.dart';
 import '../../../auth/cubit/auth_cubit.dart';
+import '../../../connections/cubit/connections_cubit.dart';
 import '../../../theme/theme_const.dart';
 import '../../cubit/group_cubit.dart';
 import '../../cubit/media_cubit.dart' show MediaStatus;
+import '../widgets/lock_badge.dart';
 import '../widgets/people_picker.dart';
 import '../widgets/round_button.dart';
 
@@ -152,17 +155,28 @@ class _Talking extends StatelessWidget {
     final ringing = [for (final p in snapshot?.participants ?? const <Participant>[]) if (!p.joined) p.name];
     final shown = state.showAll ? [for (final p in others) p.userId] : state.view.visible;
     final hidden = state.showAll ? const <String>[] : state.view.overflow;
+    final lock = context.watch<KeyManager>().state;
+    final contacts = {for (final c in context.watch<ConnectionsCubit>().state.people) c.id};
 
     final tiles = <Widget>[
       for (final id in shown)
         if (snapshot?.of(id) case final Participant person when person.seat != null)
-          _Tile(person: person, state: state, isHost: snapshot!.hostId == id, canRemove: host),
+          _Tile(
+            person: person,
+            state: state,
+            isHost: snapshot!.hostId == id,
+            canRemove: host,
+            // Somebody who is not a contact (they came by a link) cannot be vouched for.
+            unverified: lock.status != LockStatus.none && !contacts.contains(id),
+            cannotDecrypt: lock.cannot.contains(id),
+          ),
       if (hidden.isNotEmpty) _More(count: hidden.length, speaker: snapshot?.of(state.view.speakerHidden ?? '')?.name),
     ];
     final notices = [
       if (state.media == MediaStatus.joining) languages.connecting,
       if (state.media == MediaStatus.retrying) languages.reconnecting,
       if (state.media == MediaStatus.denied) languages.mediaDenied,
+      if (state.limited) languages.limitedNetwork,
       if (ringing.isNotEmpty) languages.ringingNames(ringing.join(', ')),
       if (call.someBusy) languages.someAreBusy,
       if (call.errorCode != null) languages.errorMessage(call.errorCode!),
@@ -196,7 +210,10 @@ class _Talking extends StatelessWidget {
                 top: 12.h,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [for (final n in notices) _Chip(n)],
+                  children: [
+                    LockBadge(nameOf: (id) => snapshot?.of(id)?.name ?? ''),
+                    for (final n in notices) _Chip(n),
+                  ],
                 ),
               ),
               if (cubit.localView != null && !state.cameraOff)
@@ -330,7 +347,17 @@ class _LinkDialog extends StatelessWidget {
 }
 
 class _Tile extends StatelessWidget {
-  const _Tile({required this.person, required this.state, required this.isHost, required this.canRemove});
+  const _Tile({
+    required this.person,
+    required this.state,
+    required this.isHost,
+    required this.canRemove,
+    required this.unverified,
+    required this.cannotDecrypt,
+  });
+
+  final bool unverified;
+  final bool cannotDecrypt;
 
   /// The viewer is the host.
   final bool canRemove;
@@ -350,6 +377,7 @@ class _Tile extends StatelessWidget {
       if (person.muted) languages.mutedTag,
       if (state.pinned == person.userId) languages.pinnedTag,
       if (isHost) languages.hostTag,
+      if (unverified) languages.notVerifiedTag,
     ].join(' · ');
     return Semantics(
       label: speaking ? languages.isSpeaking(label) : label,
@@ -381,7 +409,9 @@ class _Tile extends StatelessWidget {
                       child: Text(person.name.characters.take(2).toString().toUpperCase()),
                     ),
                   ),
-              if (person.lost)
+              if (cannotDecrypt)
+                ColoredBox(color: Colors.black87, child: Center(child: Text(languages.cantDecrypt)))
+              else if (person.lost)
                 ColoredBox(color: Colors.black54, child: Center(child: Text(languages.reconnecting))),
               Positioned(left: 6.w, bottom: 6.h, right: 6.w, child: Align(alignment: Alignment.bottomLeft, child: _Chip(label))),
             ],

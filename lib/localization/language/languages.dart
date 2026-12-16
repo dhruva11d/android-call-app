@@ -161,6 +161,26 @@ abstract class Languages {
 
   String get pinTile;
 
+  String get limitedNetwork;
+
+  String get securing;
+
+  String get endToEndEncrypted;
+
+  String securityKeyChanged(String names);
+
+  String cannotDecryptFrom(String names);
+
+  String get cantDecrypt;
+
+  String get securityCode;
+
+  String get securityCodeHint;
+
+  String get continueCall;
+
+  String get notVerifiedTag;
+
   String groupCallOf(int people);
 
   String groupIncoming(int others);

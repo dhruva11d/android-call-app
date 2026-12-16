@@ -86,7 +86,7 @@ void main() {
         });
     cubit = MediaCubit(
       sfu: SfuClient(http.client),
-      createEngine: () {
+      createEngine: (_) {
         final engine = FakeEngine()..denied = denyNext;
         engines.add(engine);
         return engine;

@@ -71,6 +71,7 @@ class EventsClient {
     required this.url,
     required this.accessToken,
     required this.stillSignedIn,
+    this.hello,
     SocketConnector? connector,
     this.pingEvery = const Duration(seconds: 15),
     this.silenceLimit = const Duration(seconds: 35),
@@ -91,6 +92,9 @@ class EventsClient {
 
   /// Asked when the server refuses the socket's login: false means sign out.
   final Future<bool> Function() stillSignedIn;
+
+  /// What this app adds to `hello`: its capabilities and its encryption device.
+  final Future<Map<String, Object?>> Function()? hello;
 
   final SocketConnector _connect;
   final Duration pingEvery;
@@ -162,6 +166,16 @@ class EventsClient {
     _set(LinkStatus.connecting);
     try {
       final token = await accessToken();
+      var extra = const <String, Object?>{};
+      if (hello != null) {
+        try {
+          extra = await hello!().timeout(replyTimeout);
+        } catch (e) {
+          // Without it calls still work, only unencrypted ones.
+          Logger.log(tag: LogTag.events, message: 'hello without encryption: ${e.runtimeType}');
+        }
+        if (generation != _generation) return;
+      }
       final socket = await _connect(url);
       if (generation != _generation) {
         unawaited(socket.close());
@@ -174,7 +188,7 @@ class EventsClient {
         onError: (Object _) {},
         onDone: () => _onClosed(generation, socket.closeCode),
       );
-      socket.send(jsonEncode({'v': 1, 'type': 'hello', 'access_token': token, 'caps': const ['group']}));
+      socket.send(jsonEncode({'v': 1, 'type': 'hello', 'access_token': token, 'caps': const ['group'], ...extra}));
       _ping = Timer.periodic(pingEvery, (_) => _onPingTime(generation));
     } on SignedOutException {
       _running = false;

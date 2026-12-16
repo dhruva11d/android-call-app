@@ -14,6 +14,9 @@ class FakeGroupEngine implements GroupEngine {
   bool closed = false;
 
   @override
+  Future<bool> usesTcp() async => false;
+
+  @override
   set onFailed(void Function()? handler) {}
 
   @override
@@ -85,7 +88,7 @@ void main() {
     cubit = GroupCubit(
       events: events,
       sfu: SfuClient(http.client),
-      createEngine: () => engine,
+      createEngine: (_) => engine,
       me: () => 'me',
       wantGap: const Duration(milliseconds: 5),
     );

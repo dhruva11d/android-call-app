@@ -12,6 +12,7 @@ import '../../../theme/theme_const.dart';
 import '../../cubit/call_cubit.dart';
 import '../../cubit/group_cubit.dart';
 import '../../cubit/media_cubit.dart';
+import '../widgets/lock_badge.dart';
 import '../widgets/people_picker.dart';
 import '../widgets/round_button.dart';
 import '../widgets/stats_panel.dart';
@@ -109,6 +110,7 @@ class _CallScreenState extends State<CallScreen> {
                         children: [
                           Text(name, style: TextStyle(fontSize: 24.sp)),
                           Text(_status(languages, state, media)),
+                          if (state is CallOngoing) LockBadge(nameOf: (_) => name),
                           if (data?.peerMuted ?? false) Text(languages.peerMuted),
                           if (data?.peerCameraOff ?? false) Text(languages.peerCameraOff),
                           if (media.status == MediaStatus.denied) Text(languages.mediaDenied),

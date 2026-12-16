@@ -22,7 +22,7 @@ class MediaCubit extends Cubit<MediaState> implements MediaSession {
   }) : super(const MediaState());
 
   final SfuClient sfu;
-  final MediaEngine Function() createEngine;
+  final MediaEngine Function(bool encrypted) createEngine;
   final Duration peerPoll;
   final Duration peerWait;
   final Duration retryAfter;
@@ -32,6 +32,7 @@ class MediaCubit extends Cubit<MediaState> implements MediaSession {
 
   MediaEngine? _engine;
   String? _room;
+  bool _encrypted = false;
   Timer? _retry;
 
   /// Bumped by every join and leave, so that work for an abandoned join stops after its next await.
@@ -42,15 +43,16 @@ class MediaCubit extends Cubit<MediaState> implements MediaSession {
   Widget? get remoteView => state.hasRemote ? _engine?.remoteView() : null;
 
   @override
-  Future<void> join(MediaTicket ticket) async {
+  Future<void> join(MediaTicket ticket, {bool encrypted = false}) async {
     final healthy = state.status == MediaStatus.joining || state.status == MediaStatus.joined;
-    if (_room == ticket.room && healthy) return;
+    if (_room == ticket.room && _encrypted == encrypted && healthy) return;
     final generation = ++_generation;
     _retry?.cancel();
     await _closeEngine();
     if (generation != _generation) return;
     _room = ticket.room;
-    final engine = _engine = createEngine();
+    _encrypted = encrypted;
+    final engine = _engine = createEngine(encrypted);
     engine.onFailed = () => _failed(generation);
     engine.onRemoteMedia = () {
       if (generation == _generation) emit(state.copyWith(hasRemote: true));

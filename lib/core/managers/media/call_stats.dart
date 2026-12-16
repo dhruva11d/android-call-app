@@ -1,6 +1,24 @@
 /// One entry of a WebRTC statistics report.
 typedef StatRow = ({String type, Map<dynamic, dynamic> values});
 
+/// How the media of one connection travels: "udp", or "tcp" when the network blocks UDP. null while nothing is chosen.
+String? connectionPath(List<StatRow> rows) {
+  Object? idOf(StatRow row) => row.values['id'];
+  StatRow? find(bool Function(StatRow) test) {
+    for (final row in rows) {
+      if (test(row)) return row;
+    }
+    return null;
+  }
+
+  final chosen = find((r) => r.type == 'transport')?.values['selectedCandidatePairId'];
+  final pair = find((r) =>
+      r.type == 'candidate-pair' &&
+      (chosen != null ? idOf(r) == chosen : r.values['nominated'] == true && r.values['state'] == 'succeeded'));
+  if (pair == null) return null;
+  return find((r) => idOf(r) == pair.values['localCandidateId'])?.values['protocol'] as String?;
+}
+
 /// Turns two peer connections' statistics into the few lines that say where video is being lost or delayed.
 /// Rates need the previous reading, so one reader is kept for the whole join.
 class CallStatsReader {
@@ -10,7 +28,8 @@ class CallStatsReader {
   List<String> read(List<StatRow> send, List<StatRow> receive, DateTime now) {
     final seconds = _at == null ? 0.0 : now.difference(_at!).inMilliseconds / 1000;
     _at = now;
-    return [..._sent(send, seconds), ..._received(receive, seconds)];
+    final path = connectionPath(send);
+    return [..._sent(send, seconds), ..._received(receive, seconds), if (path != null) 'path $path'];
   }
 
   List<String> _sent(List<StatRow> rows, double seconds) {

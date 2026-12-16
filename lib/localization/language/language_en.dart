@@ -240,6 +240,36 @@ class LanguageEn extends Languages {
   String get pinTile => 'Pin or unpin';
 
   @override
+  String get limitedNetwork => 'Limited network: pictures are smaller.';
+
+  @override
+  String get securing => 'Securing…';
+
+  @override
+  String get endToEndEncrypted => '🔒 End-to-end encrypted';
+
+  @override
+  String securityKeyChanged(String names) => 'Security key changed: $names. Compare the security code.';
+
+  @override
+  String cannotDecryptFrom(String names) => "Can't decrypt: $names";
+
+  @override
+  String get cantDecrypt => "Can't decrypt";
+
+  @override
+  String get securityCode => 'Security code';
+
+  @override
+  String get securityCodeHint => 'The same numbers on every screen mean nobody swapped a key. Read them out to compare.';
+
+  @override
+  String get continueCall => 'Continue';
+
+  @override
+  String get notVerifiedTag => 'not verified';
+
+  @override
   String groupCallOf(int people) => 'Group call · $people people';
 
   @override
@@ -278,6 +308,8 @@ class LanguageEn extends Languages {
         'not_host' => 'Only the host can do that.',
         'link_invalid' => 'This link no longer works.',
         'removed' => 'The host removed you from this call.',
+        'e2ee_required' => 'This call is end-to-end encrypted. It needs an up-to-date app or browser.',
+        'key_unavailable' => 'Could not get the encryption key yet.',
         _ => 'Something went wrong.',
       };
 

@@ -12,6 +12,7 @@ import 'core/data_models/call/call_data.dart';
 import 'core/events/events_client.dart';
 import 'core/di/service_locator.dart';
 import 'core/logger/logger.dart';
+import 'core/managers/e2ee/key_manager.dart';
 import 'core/managers/media/audio_setup.dart';
 import 'core/managers/push/push_gateway.dart';
 import 'core/managers/push/push_manager.dart';
@@ -69,6 +70,7 @@ class CallApp extends StatelessWidget {
           BlocProvider(create: (_) => serviceLocator<CallCubit>(), lazy: false),
           BlocProvider(create: (_) => serviceLocator<GroupCubit>(), lazy: false),
           BlocProvider(create: (_) => serviceLocator<MediaCubit>()),
+          BlocProvider(create: (_) => serviceLocator<KeyManager>(), lazy: false),
         ],
         child: ScreenUtilInit(
           designSize: Constants.designSize,

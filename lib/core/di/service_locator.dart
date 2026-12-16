@@ -15,6 +15,9 @@ import '../datasource/remote/remote_datasource_implementation.dart';
 import '../events/events_client.dart';
 import '../http_client/dio_client.dart';
 import '../managers/device/device_platform.dart';
+import '../managers/e2ee/frames.dart';
+import '../managers/e2ee/key_manager.dart';
+import '../managers/e2ee/key_store.dart';
 import '../managers/media/sfu_client.dart';
 import '../managers/media/webrtc_group_engine.dart';
 import '../managers/media/webrtc_media_engine.dart';
@@ -42,6 +45,24 @@ void setUpServiceLocator(Environment env) {
         url: env.eventsUrl,
         accessToken: repository.accessToken,
         stillSignedIn: () => _stillSignedIn(repository),
+        hello: () async {
+          final mine = await serviceLocator<KeyStore>().identity();
+          return mine == null ? const {} : {'caps': const ['group', 'e2ee'], 'device_id': mine.deviceId};
+        },
+      );
+    })
+    ..registerLazySingleton<KeyStore>(() => KeyStore(repository: serviceLocator()))
+    ..registerLazySingleton<NativeFrames>(NativeFrames.new)
+    ..registerLazySingleton<KeyManager>(() {
+      final repository = serviceLocator<AppRepository>();
+      final store = serviceLocator<KeyStore>();
+      return KeyManager(
+        events: serviceLocator(),
+        identity: store.identity,
+        keysOf: repository.e2eeKeys,
+        pins: store,
+        frames: serviceLocator<NativeFrames>(),
+        me: () => repository.currentSession?.user.id,
       );
     })
     ..registerLazySingleton<DevicePlatform>(AndroidDevicePlatform.new)
@@ -49,11 +70,15 @@ void setUpServiceLocator(Environment env) {
     ..registerLazySingleton<IncomingCallNotifier>(LocalIncomingCallNotifier.new)
     ..registerLazySingleton<PushManager>(() => PushManager(gateway: serviceLocator(), repository: serviceLocator()))
     ..registerLazySingleton<SfuClient>(() => SfuClient(serviceLocator()))
-    ..registerLazySingleton<MediaCubit>(() => MediaCubit(sfu: serviceLocator(), createEngine: WebRtcMediaEngine.new))
+    ..registerLazySingleton<MediaCubit>(() => MediaCubit(
+          sfu: serviceLocator(),
+          createEngine: (encrypted) => WebRtcMediaEngine(frames: encrypted ? serviceLocator<NativeFrames>() : null),
+        ))
     ..registerLazySingleton<GroupCubit>(() => GroupCubit(
           events: serviceLocator(),
           sfu: serviceLocator(),
-          createEngine: WebRtcGroupEngine.new,
+          createEngine: (encrypted) => WebRtcGroupEngine(frames: encrypted ? serviceLocator<NativeFrames>() : null),
+          keys: serviceLocator(),
           me: () {
             final auth = serviceLocator<AuthCubit>().state;
             return auth is AuthSignedIn ? auth.user.id : null;
@@ -61,7 +86,8 @@ void setUpServiceLocator(Environment env) {
         ))
     ..registerLazySingleton<CallCubit>(() {
       final media = serviceLocator<MediaCubit>();
-      final call = CallCubit(repository: serviceLocator(), events: serviceLocator(), media: media);
+      final call = CallCubit(
+          repository: serviceLocator(), events: serviceLocator(), media: media, keys: serviceLocator());
       media.onNeedTicket = call.renewMedia;
       call.onUpgrade = () => serviceLocator<GroupCubit>()
           .carryOver(muted: media.state.muted, cameraOff: media.state.cameraOff);

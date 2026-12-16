@@ -1,4 +1,5 @@
 import '../../data_models/auth/session.dart';
+import '../../data_models/call/device_key.dart';
 import '../../data_models/connection/connection.dart';
 import '../../http_client/dio_client.dart';
 import 'remote_datasource.dart';
@@ -59,6 +60,17 @@ class RemoteDatasourceImpl implements RemoteDatasource {
   @override
   Future<void> registerDevice(String accessToken, String pushToken, String appVersion) =>
       client.send('PUT', '/v1/devices/current', token: accessToken, body: {'push_token': pushToken, 'app_version': appVersion});
+
+  @override
+  Future<List<DeviceKey>> e2eeKeys(String accessToken, String userId) async {
+    final response = await client.send('GET', '/v1/e2ee/keys', token: accessToken, query: {'user_id': userId});
+    final keys = (response.data as Map<String, dynamic>)['keys'] as List<dynamic>? ?? const [];
+    return [for (final k in keys) DeviceKey.fromJson(k as Map<String, dynamic>)];
+  }
+
+  @override
+  Future<void> registerKeys(String accessToken, DeviceKey key) =>
+      client.send('PUT', '/v1/e2ee/keys', token: accessToken, body: key.toJson());
 
   Future<Session> _session(String path, Map<String, String> body) async =>
       Session.fromJson((await client.send('POST', path, body: body)).data as Map<String, dynamic>);

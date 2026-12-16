@@ -1,4 +1,5 @@
 import '../data_models/auth/session.dart';
+import '../data_models/call/device_key.dart';
 import '../data_models/connection/connection.dart';
 
 /// Everything the cubits need from the server. Signed-in calls handle their own tokens.
@@ -32,4 +33,9 @@ abstract class AppRepository {
 
   /// Tells the server where to push for this phone. One phone per person: the newest replaces the old.
   Future<void> registerDevice(String pushToken, String appVersion);
+
+  /// The public encryption keys of [userId]'s devices.
+  Future<List<DeviceKey>> e2eeKeys(String userId);
+
+  Future<void> registerKeys(DeviceKey key);
 }

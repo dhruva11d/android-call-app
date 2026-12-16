@@ -20,6 +20,9 @@ abstract class GroupEngine {
   /// Sends only the sizes the server asked for (`media.layers`).
   Future<void> setSendLayers(List<String> need);
 
+  /// Whether what is received comes over TCP, the slower way round a network that blocks UDP.
+  Future<bool> usesTcp();
+
   void setMuted(bool muted);
 
   void setCameraEnabled(bool enabled);

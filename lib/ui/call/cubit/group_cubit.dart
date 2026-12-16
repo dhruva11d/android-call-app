@@ -8,6 +8,7 @@ import '../../../core/data_models/call/group_call.dart';
 import '../../../core/data_models/error/app_exceptions.dart';
 import '../../../core/events/events_client.dart';
 import '../../../core/logger/logger.dart';
+import '../../../core/managers/e2ee/key_manager.dart';
 import '../../../core/managers/media/group_engine.dart';
 import '../../../core/managers/media/group_layout.dart';
 import '../../../core/managers/media/media_engine.dart';
@@ -24,6 +25,7 @@ class GroupCubit extends Cubit<GroupState> {
     required this.sfu,
     required this.createEngine,
     required this.me,
+    this.keys,
     DateTime Function()? now,
     this.retryAfter = const Duration(seconds: 2),
     this.wantGap = const Duration(milliseconds: 250),
@@ -34,7 +36,11 @@ class GroupCubit extends Cubit<GroupState> {
 
   final EventsClient events;
   final SfuClient sfu;
-  final GroupEngine Function() createEngine;
+  final GroupEngine Function(bool encrypted) createEngine;
+  final KeyManager? keys;
+
+  /// A call this app took over while it was going on.
+  String? _resumed;
 
   /// This person's user id.
   final String? Function() me;
@@ -272,7 +278,10 @@ class GroupCubit extends Cubit<GroupState> {
         _onParticipants(GroupSnapshot.fromJson(m));
       case 'call.accepted':
         if (m['kind'] == 'group' && m['media'] != null && m['call_id'] == _callId) {
-          unawaited(_join(GroupTicket.fromJson(m['media'] as Map<String, dynamic>)));
+          unawaited(_join(
+            GroupTicket.fromJson(m['media'] as Map<String, dynamic>),
+            encrypted: m['e2ee'] == true || (keys?.covers(_callId!) ?? false),
+          ));
         }
       case 'call.state':
         if (m['kind'] == 'group' && m['state'] == 'ended' && m['call_id'] == _callId) {
@@ -321,6 +330,7 @@ class GroupCubit extends Cubit<GroupState> {
       if (call is! GroupIn || call.callId != open.callId) {
         await _stopWith(GroupIn(open.callId));
         _startTick();
+        _resumed = open.callId;
       }
       _apply(open);
       retryMedia(); // the app may have restarted and have no ticket any more
@@ -340,6 +350,14 @@ class GroupCubit extends Cubit<GroupState> {
     final call = state.call;
     if (call is! GroupIn) return;
     emit(state.copyWith(call: call.copyWith(snapshot: snapshot)));
+    if (snapshot.e2ee) {
+      keys?.update(KeyCallInfo(
+        callId: snapshot.callId,
+        leaderId: snapshot.hostId,
+        others: [for (final p in snapshot.others(me())) Member(userId: p.userId, deviceId: p.deviceId, seat: p.seat)],
+        resumed: _resumed == snapshot.callId,
+      ));
+    }
     _relayout();
   }
 
@@ -380,6 +398,20 @@ class GroupCubit extends Cubit<GroupState> {
     );
     emit(state.copyWith(view: view));
     _sendWant();
+    unawaited(_readPath());
+  }
+
+  Future<void> _readPath() async {
+    final generation = _generation;
+    final engine = _engine;
+    if (engine == null) return;
+    bool limited;
+    try {
+      limited = await engine.usesTcp();
+    } catch (_) {
+      return; // the connection was closed while it was being read
+    }
+    if (!isClosed && generation == _generation && limited != state.limited) emit(state.copyWith(limited: limited));
   }
 
   List<Want> _wanted() {
@@ -422,7 +454,7 @@ class GroupCubit extends Cubit<GroupState> {
 
   // ---- media ----
 
-  Future<void> _join(GroupTicket ticket) async {
+  Future<void> _join(GroupTicket ticket, {required bool encrypted}) async {
     final healthy = state.media == MediaStatus.joining || state.media == MediaStatus.joined;
     if (_ticket?.room == ticket.room && healthy) return;
     final generation = ++_generation;
@@ -431,7 +463,7 @@ class GroupCubit extends Cubit<GroupState> {
     await _closeEngine();
     if (stale()) return;
     _ticket = ticket;
-    final engine = _engine = createEngine();
+    final engine = _engine = createEngine(encrypted);
     engine.onFailed = () => _failed(generation);
     engine.onSeat = (seat) {
       if (!stale()) emit(state.copyWith(pictures: {...state.pictures, seat}));
@@ -515,6 +547,9 @@ class GroupCubit extends Cubit<GroupState> {
 
   /// Ends the media of the current call and shows [call].
   Future<void> _stopWith(GroupCall call) async {
+    // Not while nothing was going on: a 1:1 call that is becoming this one has the keys.
+    if (call is! GroupIn && (_ticket != null || state.call is GroupIn)) keys?.end();
+    _resumed = null;
     _stopTimers();
     _ticket = null;
     _need = null;

@@ -1,13 +1,17 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import '../e2ee/frames.dart';
+import 'call_stats.dart';
 import 'group_engine.dart';
 import 'webrtc_media_engine.dart';
 
 const _seats = 10;
 
 class WebRtcGroupEngine implements GroupEngine {
-  final _upload = WebRtcMediaEngine();
+  WebRtcGroupEngine({FrameTransforms? frames}) : _upload = WebRtcMediaEngine(frames: frames);
+
+  final WebRtcMediaEngine _upload;
   final _renderers = <int, RTCVideoRenderer>{};
 
   RTCPeerConnection? _downlink;
@@ -35,13 +39,18 @@ class WebRtcGroupEngine implements GroupEngine {
   Future<void> setPublishAnswer(String sdp) => _upload.setPublishAnswer(sdp);
 
   @override
+  Future<bool> usesTcp() async => connectionPath(await statRows(_downlink)) == 'tcp';
+
+  @override
   Future<String> createDownlinkOffer() async {
     final pc = _downlink = await _upload.connection('downlink', onFailed: () => _onFailed?.call());
     pc.onTrack = _onTrack;
     // Ten voices, then ten pictures: the server fills the lines in this order and never renegotiates.
     for (final kind in [RTCRtpMediaType.RTCRtpMediaTypeAudio, RTCRtpMediaType.RTCRtpMediaTypeVideo]) {
       for (var i = 0; i < _seats; i++) {
-        await pc.addTransceiver(kind: kind, init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly));
+        final line =
+            await pc.addTransceiver(kind: kind, init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly));
+        await _upload.decrypting(pc, line, kind == RTCRtpMediaType.RTCRtpMediaTypeVideo ? 'video' : 'audio', 'seat:$i');
       }
     }
     return _upload.offer(pc);
@@ -93,7 +102,6 @@ class WebRtcGroupEngine implements GroupEngine {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    await _downlink?.close();
     for (final renderer in _renderers.values) {
       renderer.srcObject = null;
       await renderer.dispose();

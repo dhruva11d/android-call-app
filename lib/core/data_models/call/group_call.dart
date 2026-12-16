@@ -8,6 +8,7 @@ class Participant extends Equatable {
     required this.name,
     required this.joined,
     this.seat,
+    this.deviceId,
     this.muted = false,
     this.cameraOff = false,
     this.joinedAt,
@@ -19,6 +20,7 @@ class Participant extends Equatable {
         name: j['name'] as String,
         joined: j['status'] == 'joined',
         seat: j['seat'] as int?,
+        deviceId: j['device_id'] as String?,
         muted: j['muted'] as bool? ?? false,
         cameraOff: j['camera_off'] as bool? ?? false,
         joinedAt: DateTime.tryParse(j['joined_at'] as String? ?? ''),
@@ -33,6 +35,9 @@ class Participant extends Equatable {
 
   /// The person's download line, the same for everybody in the call.
   final int? seat;
+
+  /// The device the person is on. Only in an encrypted call.
+  final String? deviceId;
   final bool muted;
   final bool cameraOff;
   final DateTime? joinedAt;
@@ -41,17 +46,24 @@ class Participant extends Equatable {
   final bool lost;
 
   @override
-  List<Object?> get props => [userId, name, joined, seat, muted, cameraOff, joinedAt, lost];
+  List<Object?> get props => [userId, name, joined, seat, deviceId, muted, cameraOff, joinedAt, lost];
 }
 
 /// `call.participants`, also `hello.ok.open_call` of a group call: the whole truth, newest version wins.
 class GroupSnapshot extends Equatable {
-  const GroupSnapshot({required this.callId, required this.version, required this.hostId, required this.participants});
+  const GroupSnapshot({
+    required this.callId,
+    required this.version,
+    required this.hostId,
+    required this.participants,
+    this.e2ee = false,
+  });
 
   factory GroupSnapshot.fromJson(Map<String, dynamic> j) => GroupSnapshot(
         callId: (j['call_id'] ?? j['id']) as String,
         version: j['version'] as int,
         hostId: j['host_id'] as String,
+        e2ee: j['e2ee'] as bool? ?? false,
         participants: [
           for (final p in j['participants'] as List<dynamic>) Participant.fromJson(p as Map<String, dynamic>),
         ],
@@ -61,6 +73,7 @@ class GroupSnapshot extends Equatable {
   final int version;
   final String hostId;
   final List<Participant> participants;
+  final bool e2ee;
 
   Participant? of(String userId) {
     for (final p in participants) {
@@ -74,7 +87,7 @@ class GroupSnapshot extends Equatable {
       [for (final p in participants) if (p.joined && p.seat != null && p.userId != me) p];
 
   @override
-  List<Object?> get props => [callId, version, hostId, participants];
+  List<Object?> get props => [callId, version, hostId, participants, e2ee];
 }
 
 /// `call.accepted.media` of a group call.

@@ -8,6 +8,7 @@ import '../../../core/data_models/call/media_ticket.dart';
 import '../../../core/data_models/connection/connection.dart';
 import '../../../core/data_models/error/app_exceptions.dart';
 import '../../../core/events/events_client.dart';
+import '../../../core/managers/e2ee/key_manager.dart';
 import '../../../core/managers/media/media_session.dart';
 import '../../../core/repository/repository.dart';
 
@@ -16,13 +17,17 @@ part 'call_state.dart';
 /// Shows the call the server says exists. It has no timers and decides nothing about a call: a tap sends
 /// a request, and what appears on screen is the answer.
 class CallCubit extends Cubit<CallState> {
-  CallCubit({required this.repository, required this.events, required this.media}) : super(const CallIdle()) {
+  CallCubit({required this.repository, required this.events, required this.media, this.keys}) : super(const CallIdle()) {
     _subscription = events.messages.listen(_onMessage);
   }
 
   final AppRepository repository;
   final EventsClient events;
   final MediaSession media;
+  final KeyManager? keys;
+
+  /// A call that was already going on when this app connected.
+  String? _resumed;
 
   /// The call is going on as a group call, which must start as muted as this one was.
   void Function()? onUpgrade;
@@ -101,6 +106,7 @@ class CallCubit extends Cubit<CallState> {
   /// Called on sign-out: nothing of the previous person's call may stay on screen.
   Future<void> reset() async {
     _cancelled = true;
+    keys?.end();
     await media.leave();
     emit(const CallIdle());
   }
@@ -164,7 +170,19 @@ class CallCubit extends Cubit<CallState> {
       case 'call.accepted':
         final s = state;
         if (s is CallOngoing && s.call.id == m['call_id']) {
-          unawaited(media.join(MediaTicket.fromJson(m['media'] as Map<String, dynamic>)));
+          final leader = m['leader_id'] as String?;
+          if (m['e2ee'] == true && leader != null) {
+            keys?.update(KeyCallInfo(
+              callId: s.call.id,
+              leaderId: leader,
+              others: [Member(userId: s.call.peer.id, deviceId: m['peer_device_id'] as String?)],
+              resumed: _resumed == s.call.id,
+            ));
+          }
+          unawaited(media.join(
+            MediaTicket.fromJson(m['media'] as Map<String, dynamic>),
+            encrypted: m['e2ee'] == true || (keys?.covers(s.call.id) ?? false),
+          ));
         }
     }
   }
@@ -198,6 +216,7 @@ class CallCubit extends Cubit<CallState> {
       incoming: open['role'] == 'callee',
       peer: peer,
     );
+    if (data.phase != CallPhase.ringing && !(s is CallOngoing && s.call.id == data.id)) _resumed = data.id;
     emit(CallOngoing(data));
     if (data.phase == CallPhase.ringing) {
       if (data.incoming) _confirmRinging(data.id);
@@ -248,6 +267,8 @@ class CallCubit extends Cubit<CallState> {
 
   Future<void> _over(CallData call, String? reason) async {
     emit(CallOver(call.copyWith(phase: CallPhase.ended), reason));
+    keys?.end();
+    _resumed = null;
     await media.leave();
   }
 
