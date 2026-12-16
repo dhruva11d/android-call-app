@@ -7,7 +7,7 @@ class Constants {
   static const Size designSize = Size(375, 812);
 
   /// Sent to the server with the push address; keep it equal to `version` in pubspec.yaml.
-  static const String appVersion = '1.0.0';
+  static const String appVersion = '1.1.0';
 
   static const Duration httpTimeout = Duration(seconds: 15);
 

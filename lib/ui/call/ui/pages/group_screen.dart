@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -146,6 +147,7 @@ class _Talking extends StatelessWidget {
     final auth = context.read<AuthCubit>().state;
     final me = auth is AuthSignedIn ? auth.user.id : null;
     final snapshot = call.snapshot;
+    final host = snapshot != null && snapshot.hostId == me;
     final others = snapshot?.others(me) ?? const <Participant>[];
     final ringing = [for (final p in snapshot?.participants ?? const <Participant>[]) if (!p.joined) p.name];
     final shown = state.showAll ? [for (final p in others) p.userId] : state.view.visible;
@@ -154,7 +156,7 @@ class _Talking extends StatelessWidget {
     final tiles = <Widget>[
       for (final id in shown)
         if (snapshot?.of(id) case final Participant person when person.seat != null)
-          _Tile(person: person, state: state, isHost: snapshot!.hostId == id),
+          _Tile(person: person, state: state, isHost: snapshot!.hostId == id, canRemove: host),
       if (hidden.isNotEmpty) _More(count: hidden.length, speaker: snapshot?.of(state.view.speakerHidden ?? '')?.name),
     ];
     final notices = [
@@ -233,6 +235,17 @@ class _Talking extends StatelessWidget {
                   if (ids != null) await cubit.invite(call.callId, ids);
                 },
               ),
+              if (host)
+                RoundButton(icon: Icons.link, label: languages.inviteLink, onTap: () => _shareLink(context)),
+              if (host)
+                RoundButton(
+                  icon: Icons.cancel,
+                  label: languages.endForAll,
+                  color: ThemeConst.hangUp,
+                  onTap: () async {
+                    if (await _sure(context, languages.endForAllQuestion, languages.endForAll)) await cubit.endForAll();
+                  },
+                ),
               if (state.media == MediaStatus.denied)
                 RoundButton(icon: Icons.refresh, label: languages.tryAgain, onTap: cubit.retryMedia),
               RoundButton(icon: Icons.call_end, label: languages.leave, color: ThemeConst.hangUp, onTap: cubit.leave),
@@ -241,6 +254,14 @@ class _Talking extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  Future<void> _shareLink(BuildContext context) async {
+    final cubit = context.read<GroupCubit>();
+    await cubit.setLink('on');
+    if (!context.mounted || cubit.state.invite == null) return;
+    await showDialog<void>(context: context, builder: (_) => BlocProvider.value(value: cubit, child: const _LinkDialog()));
+    if (!cubit.isClosed) cubit.closeInvite();
   }
 
   /// One or two tiles are stacked; three or four make two rows of two.
@@ -259,8 +280,60 @@ class _Talking extends StatelessWidget {
   Widget _everybody(List<Widget> tiles) => GridView.count(crossAxisCount: 2, childAspectRatio: 3 / 4, children: tiles);
 }
 
+Future<bool> _sure(BuildContext context, String question, String action) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        content: Text(question),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(Languages.of(dialog).cancel)),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(action)),
+        ],
+      ),
+    ) ??
+    false;
+
+class _LinkDialog extends StatelessWidget {
+  const _LinkDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    final languages = Languages.of(context);
+    return BlocBuilder<GroupCubit, GroupState>(
+      builder: (context, state) {
+        final cubit = context.read<GroupCubit>();
+        final link = state.invite?.shared;
+        return AlertDialog(
+          title: Text(languages.inviteLink),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (link != null) SelectableText(link),
+              SizedBox(height: 12.h),
+              Text(languages.inviteLinkHint),
+            ],
+          ),
+          actions: [
+            if (link != null)
+              TextButton(
+                onPressed: () => Clipboard.setData(ClipboardData(text: link)),
+                child: Text(languages.copy),
+              ),
+            TextButton(onPressed: () => cubit.setLink('reset'), child: Text(languages.newLink)),
+            TextButton(onPressed: () => cubit.setLink('off'), child: Text(languages.turnOff)),
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(languages.close)),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _Tile extends StatelessWidget {
-  const _Tile({required this.person, required this.state, required this.isHost});
+  const _Tile({required this.person, required this.state, required this.isHost, required this.canRemove});
+
+  /// The viewer is the host.
+  final bool canRemove;
 
   final Participant person;
   final GroupState state;
@@ -283,6 +356,13 @@ class _Tile extends StatelessWidget {
       button: true,
       child: GestureDetector(
         onTap: () => cubit.togglePin(person.userId),
+        onLongPress: !canRemove
+            ? null
+            : () async {
+                if (await _sure(context, '${person.name}?', languages.removeFromCall)) {
+                  await cubit.remove(person.userId);
+                }
+              },
         child: Container(
           margin: EdgeInsets.all(3.r),
           clipBehavior: Clip.antiAlias,

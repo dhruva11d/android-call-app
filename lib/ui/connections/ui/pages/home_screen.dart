@@ -51,6 +51,16 @@ class HomeScreen extends StatelessWidget {
     if (code != null && code.isNotEmpty) await connections.redeem(code);
   }
 
+  Future<void> _joinWithLink(BuildContext context) async {
+    final group = context.read<GroupCubit>();
+    final languages = Languages.of(context);
+    final link = await showDialog<String>(
+      context: context,
+      builder: (_) => _CodeDialog(title: languages.joinWithLink, label: languages.pasteLink, action: languages.join),
+    );
+    if (link != null && link.isNotEmpty) await group.joinLink(link);
+  }
+
   @override
   Widget build(BuildContext context) {
     final languages = Languages.of(context);
@@ -133,7 +143,13 @@ class HomeScreen extends StatelessWidget {
               buildWhen: (a, b) => a.enabled != b.enabled,
               builder: (context, state) => !state.enabled
                   ? const SizedBox.shrink()
-                  : TextButton.icon(
+                  : Wrap(alignment: WrapAlignment.center, children: [
+                      TextButton.icon(
+                        icon: const Icon(Icons.link),
+                        label: Text(languages.joinWithLink),
+                        onPressed: () => _joinWithLink(context),
+                      ),
+                      TextButton.icon(
                       icon: const Icon(Icons.groups),
                       label: Text(languages.newGroupCall),
                       onPressed: () async {
@@ -143,6 +159,7 @@ class HomeScreen extends StatelessWidget {
                         if (ids != null) await group.start(ids);
                       },
                     ),
+                    ]),
             ),
             SafeArea(
               top: false,
@@ -193,7 +210,12 @@ class _LinkBanner extends StatelessWidget {
 }
 
 class _CodeDialog extends StatefulWidget {
-  const _CodeDialog();
+  const _CodeDialog({this.title, this.label, this.action});
+
+  /// Without these it asks for an invite code.
+  final String? title;
+  final String? label;
+  final String? action;
 
   @override
   State<_CodeDialog> createState() => _CodeDialogState();
@@ -212,17 +234,18 @@ class _CodeDialogState extends State<_CodeDialog> {
   Widget build(BuildContext context) {
     final languages = Languages.of(context);
     return AlertDialog(
-      title: Text(languages.enterInvite),
+      title: Text(widget.title ?? languages.enterInvite),
       content: TextField(
         controller: _code,
         autofocus: true,
         autocorrect: false,
         enableSuggestions: false,
-        decoration: InputDecoration(labelText: languages.inviteCode),
+        decoration: InputDecoration(labelText: widget.label ?? languages.inviteCode),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: Text(languages.cancel)),
-        FilledButton(onPressed: () => Navigator.pop(context, _code.text.trim()), child: Text(languages.connect)),
+        FilledButton(
+            onPressed: () => Navigator.pop(context, _code.text.trim()), child: Text(widget.action ?? languages.connect)),
       ],
     );
   }

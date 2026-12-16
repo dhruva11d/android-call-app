@@ -139,6 +139,28 @@ abstract class Languages {
 
   String get hostTag;
 
+  String get inviteLink;
+
+  String get inviteLinkHint;
+
+  String get newLink;
+
+  String get turnOff;
+
+  String get endForAll;
+
+  String get endForAllQuestion;
+
+  String get removeFromCall;
+
+  String get joinWithLink;
+
+  String get pasteLink;
+
+  String get join;
+
+  String get pinTile;
+
   String groupCallOf(int people);
 
   String groupIncoming(int others);

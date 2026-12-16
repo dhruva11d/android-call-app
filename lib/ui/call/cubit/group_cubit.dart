@@ -49,6 +49,9 @@ class GroupCubit extends Cubit<GroupState> {
   int _generation = 0;
   List<String>? _need;
   int _lastSeq = 0;
+
+  /// Calls this phone has left. A snapshot sent before the server heard of it must not bring one back.
+  final _gone = <String>{};
   final _spoke = <String, int>{};
   String _lastWant = '';
   bool _wantQueued = false;
@@ -84,6 +87,61 @@ class GroupCubit extends Cubit<GroupState> {
     } on NotOnlineException catch (e) {
       emit(state.copyWith(call: GroupIdle(errorCode: errorCodeOf(e))));
     }
+  }
+
+  /// [text] is a whole join link or just the part after "#".
+  Future<void> joinLink(String text) async {
+    if (state.busy) return;
+    final code = text.substring(text.indexOf('#') + 1).trim();
+    final dot = code.indexOf('.');
+    if (dot <= 0 || dot == code.length - 1) {
+      emit(state.copyWith(call: const GroupIdle(errorCode: 'link_invalid')));
+      return;
+    }
+    final callId = code.substring(0, dot).toLowerCase();
+    try {
+      await events.request('call.join', {'call_id': callId, 'link_token': code.substring(dot + 1)});
+    } on EventError catch (e) {
+      emit(state.copyWith(call: GroupIdle(errorCode: errorCodeOf(e))));
+      return;
+    } on NotOnlineException catch (e) {
+      emit(state.copyWith(call: GroupIdle(errorCode: errorCodeOf(e))));
+      return;
+    }
+    _gone.remove(callId);
+    if (_callId != callId) {
+      emit(state.copyWith(call: GroupIn(callId)));
+      _startTick();
+    }
+  }
+
+  // ---- what only the host can do; the server checks it ----
+
+  Future<void> remove(String userId) => _ask('call.remove', {'user_id': userId});
+
+  Future<void> endForAll() => _ask('call.end_all', const {});
+
+  /// [action] is "on", "reset" or "off".
+  Future<void> setLink(String action) async {
+    final reply = await _ask('call.link', {'action': action});
+    if (reply == null) return;
+    final link = reply['link'] as String?;
+    emit(state.copyWith(invite: () => link == null ? null : InviteLink(link, url: reply['url'] as String?)));
+  }
+
+  void closeInvite() => emit(state.copyWith(invite: () => null));
+
+  Future<Map<String, dynamic>?> _ask(String type, Map<String, Object?> fields) async {
+    final callId = _callId;
+    if (callId == null) return null;
+    try {
+      return await events.request(type, {'call_id': callId, ...fields});
+    } on EventError catch (e) {
+      _refused(errorCodeOf(e));
+    } on NotOnlineException catch (e) {
+      _refused(errorCodeOf(e));
+    }
+    return null;
   }
 
   /// Adds people to the call [callId], which may still be a 1:1 call.
@@ -125,6 +183,7 @@ class GroupCubit extends Cubit<GroupState> {
   Future<void> decline() async {
     final call = state.call;
     if (call is! GroupIncoming) return;
+    _gone.add(call.callId);
     events.send('call.decline', {'call_id': call.callId, 'id': newRequestId()});
     emit(state.copyWith(call: const GroupIdle()));
   }
@@ -132,7 +191,10 @@ class GroupCubit extends Cubit<GroupState> {
   /// Also works with no line: the server drops whoever stops sending.
   Future<void> leave() async {
     final callId = _callId;
-    if (callId != null) events.send('call.leave', {'call_id': callId, 'id': newRequestId()});
+    if (callId != null) {
+      _gone.add(callId);
+      events.send('call.leave', {'call_id': callId, 'id': newRequestId()});
+    }
     await _stopWith(const GroupIdle());
   }
 
@@ -188,6 +250,7 @@ class GroupCubit extends Cubit<GroupState> {
       case 'hello.ok':
         emit(state.copyWith(enabled: (m['server_caps'] as List<dynamic>?)?.contains('group') ?? false));
         final open = m['open_call'] as Map<String, dynamic>?;
+        _gone.clear(); // the server's word on reconnecting is newer than anything remembered
         if (open != null && open.containsKey('participants')) {
           unawaited(_adopt(GroupSnapshot.fromJson(open)));
         } else if (_callId != null) {
@@ -196,6 +259,7 @@ class GroupCubit extends Cubit<GroupState> {
       case 'call.incoming':
         if (m['kind'] != 'group' || state.busy) return;
         final callId = m['call_id'] as String;
+        _gone.remove(callId);
         emit(state.copyWith(
           call: GroupIncoming(
             callId: callId,
@@ -214,6 +278,8 @@ class GroupCubit extends Cubit<GroupState> {
         if (m['kind'] == 'group' && m['state'] == 'ended' && m['call_id'] == _callId) {
           unawaited(_over(m['end_reason'] as String?));
         }
+      case 'call.removed':
+        if (m['call_id'] == _callId) unawaited(_over('removed'));
       case 'call.speaking':
         final seq = m['seq'] as int? ?? 0;
         if (m['call_id'] != _callId || seq <= _lastSeq) return;
@@ -233,7 +299,7 @@ class GroupCubit extends Cubit<GroupState> {
   void _confirmRinging(String callId) => events.send('call.received', {'call_id': callId, 'id': newRequestId()});
 
   void _onParticipants(GroupSnapshot snapshot) {
-    if (!(snapshot.of(me() ?? '')?.joined ?? false)) return;
+    if (_gone.contains(snapshot.callId) || !(snapshot.of(me() ?? '')?.joined ?? false)) return;
     final call = state.call;
     if (call is GroupIn && call.callId == snapshot.callId) {
       final seen = call.snapshot;
@@ -277,7 +343,11 @@ class GroupCubit extends Cubit<GroupState> {
     _relayout();
   }
 
-  Future<void> _over(String? reason) => _stopWith(GroupOver(reason));
+  Future<void> _over(String? reason) {
+    final callId = _callId;
+    if (callId != null) _gone.add(callId);
+    return _stopWith(GroupOver(reason));
+  }
 
   // ---- layout and what to ask for ----
 

@@ -207,6 +207,39 @@ class LanguageEn extends Languages {
   String get hostTag => 'host';
 
   @override
+  String get inviteLink => 'Invite link';
+
+  @override
+  String get inviteLinkHint => 'Anyone signed in who has it can join. Share it with care.';
+
+  @override
+  String get newLink => 'New link';
+
+  @override
+  String get turnOff => 'Turn off';
+
+  @override
+  String get endForAll => 'End for all';
+
+  @override
+  String get endForAllQuestion => 'End the call for everyone?';
+
+  @override
+  String get removeFromCall => 'Remove from call';
+
+  @override
+  String get joinWithLink => 'Join with link';
+
+  @override
+  String get pasteLink => 'Paste a call link';
+
+  @override
+  String get join => 'Join';
+
+  @override
+  String get pinTile => 'Pin or unpin';
+
+  @override
   String groupCallOf(int people) => 'Group call · $people people';
 
   @override
@@ -242,6 +275,9 @@ class LanguageEn extends Languages {
         'update_required' => 'Someone you chose needs to update the app first.',
         'wrong_kind' => 'That does not work on this call.',
         'bad_request' => 'Choose at least two people.',
+        'not_host' => 'Only the host can do that.',
+        'link_invalid' => 'This link no longer works.',
+        'removed' => 'The host removed you from this call.',
         _ => 'Something went wrong.',
       };
 
@@ -254,6 +290,8 @@ class LanguageEn extends Languages {
         'completed' => 'Call ended.',
         'failed' => 'Could not connect the call.',
         'dropped' => 'The connection was lost.',
+        'host_ended' => 'The host ended the call.',
+        'removed' => 'The host removed you from the call.',
         _ => 'Call ended.',
       };
 }

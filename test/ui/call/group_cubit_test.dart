@@ -154,6 +154,30 @@ void main() {
     expect(engine.closed, isTrue);
   });
 
+  test('is not pulled back into a call it left by a snapshot that was already on its way', () async {
+    await snapshot(9, [person('me', 0)]);
+    expect(cubit.state.call, isA<GroupIn>());
+    await cubit.leave();
+    await snapshot(9, [person('me', 0)]);
+    expect(cubit.state.call, const GroupIdle());
+  });
+
+  test('joins with a pasted link, and leaves the screen when the host removes them', () async {
+    await cubit.joinLink('https://web.example/join#nothing');
+    expect(cubit.state.call, const GroupIdle(errorCode: 'link_invalid'));
+
+    final joined = cubit.joinLink('https://web.example/join#g4.SECRET');
+    await settle();
+    final sent = server.socket.last('call.join');
+    expect([sent['call_id'], sent['link_token']], ['g4', 'SECRET']);
+    await deliver({'type': 'call.state', 'reply_to': sent['id'], 'call_id': 'g4', 'state': 'active', 'kind': 'group'});
+    await joined;
+    expect(cubit.state.call, isA<GroupIn>());
+
+    await deliver({'type': 'call.removed', 'call_id': 'g4'});
+    expect(cubit.state.call, const GroupOver('removed'));
+  });
+
   test('rings, and joins nothing before the person accepts', () async {
     await deliver({
       'type': 'call.incoming',

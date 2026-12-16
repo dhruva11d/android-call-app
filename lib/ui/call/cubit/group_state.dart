@@ -57,6 +57,20 @@ class GroupOver extends GroupCall {
   List<Object?> get props => [reason];
 }
 
+/// What the host shares. [url] is null when the server does not know the web app's address.
+class InviteLink extends Equatable {
+  const InviteLink(this.link, {this.url});
+
+  /// "CALLID.TOKEN": a key to the call, never logged.
+  final String link;
+  final String? url;
+
+  String get shared => url ?? link;
+
+  @override
+  List<Object?> get props => [link, url];
+}
+
 class GroupState extends Equatable {
   const GroupState({
     this.enabled = false,
@@ -71,6 +85,7 @@ class GroupState extends Equatable {
     this.pinned,
     this.showAll = false,
     this.view = const Layout(),
+    this.invite,
   });
 
   /// The server offers group calls.
@@ -88,6 +103,9 @@ class GroupState extends Equatable {
   final String? pinned;
   final bool showAll;
   final Layout view;
+
+  /// The join link, from when the host asks for it until they close it.
+  final InviteLink? invite;
 
   /// Ringing or talking, as far as this phone is concerned.
   bool get busy => call is GroupIncoming || call is GroupIn;
@@ -107,6 +125,7 @@ class GroupState extends Equatable {
     String? Function()? pinned,
     bool? showAll,
     Layout? view,
+    InviteLink? Function()? invite,
   }) =>
       GroupState(
         enabled: enabled ?? this.enabled,
@@ -121,9 +140,10 @@ class GroupState extends Equatable {
         pinned: pinned != null ? pinned() : this.pinned,
         showAll: showAll ?? this.showAll,
         view: view ?? this.view,
+        invite: invite != null ? invite() : this.invite,
       );
 
   @override
   List<Object?> get props =>
-      [enabled, call, media, muted, cameraOff, hasLocal, pictures, dominant, active, pinned, showAll, view];
+      [enabled, call, media, muted, cameraOff, hasLocal, pictures, dominant, active, pinned, showAll, view, invite];
 }
