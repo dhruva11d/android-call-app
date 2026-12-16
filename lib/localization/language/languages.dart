@@ -111,6 +111,42 @@ abstract class Languages {
 
   String alreadyConnected(String name);
 
+  String get back;
+
+  String get tryAgain;
+
+  String get newGroupCall;
+
+  String get groupCall;
+
+  String get addPerson;
+
+  String get add;
+
+  String get leave;
+
+  String get allPeople;
+
+  String get everybodyHere;
+
+  String get waitingForOthers;
+
+  String get someAreBusy;
+
+  String get mutedTag;
+
+  String get pinnedTag;
+
+  String get hostTag;
+
+  String groupCallOf(int people);
+
+  String groupIncoming(int others);
+
+  String ringingNames(String names);
+
+  String isSpeaking(String name);
+
   /// Text for an error code of PROTOCOL.md, plus the app's own `offline` and `signed_out`.
   String errorMessage(String code);
 

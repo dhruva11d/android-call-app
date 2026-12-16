@@ -10,7 +10,10 @@ import '../../../../core/data_models/call/call_data.dart';
 import '../../../../localization/language/languages.dart';
 import '../../../theme/theme_const.dart';
 import '../../cubit/call_cubit.dart';
+import '../../cubit/group_cubit.dart';
 import '../../cubit/media_cubit.dart';
+import '../widgets/people_picker.dart';
+import '../widgets/round_button.dart';
 import '../widgets/stats_panel.dart';
 
 class CallScreen extends StatefulWidget {
@@ -22,11 +25,13 @@ class CallScreen extends StatefulWidget {
 
 class _CallScreenState extends State<CallScreen> {
   Timer? _closeTimer;
+  late final GroupCubit _group = context.read<GroupCubit>();
 
   @override
   void initState() {
     super.initState();
     WakelockPlus.enable();
+    _group; // read now: the context cannot be used in dispose
     // The call may already be over when this screen opens, for example "they are in another call".
     _closeSoonIfOver(context.read<CallCubit>().state);
   }
@@ -34,7 +39,8 @@ class _CallScreenState extends State<CallScreen> {
   @override
   void dispose() {
     _closeTimer?.cancel();
-    WakelockPlus.disable();
+    // Not when this call has become a group call: that screen keeps the phone awake.
+    if (!_group.state.busy) WakelockPlus.disable();
     super.dispose();
   }
 
@@ -117,12 +123,30 @@ class _CallScreenState extends State<CallScreen> {
                 ),
                 const Spacer(),
                 if (state is CallOngoing) const StatsPanel(),
+                if (state is CallOngoing && state.call.phase == CallPhase.active && _group.state.enabled)
+                  _addPerson(context, state.call),
                 _actions(context, state, media),
               ],
             ),
           ),
         ),
       ],
+    );
+  }
+
+  Widget _addPerson(BuildContext context, CallData call) {
+    final languages = Languages.of(context);
+    return Align(
+      alignment: Alignment.centerRight,
+      child: TextButton.icon(
+        icon: const Icon(Icons.person_add),
+        label: Text(languages.addPerson),
+        onPressed: () async {
+          final ids =
+              await pickPeople(context, title: languages.addPerson, action: languages.add, already: {call.peer.id});
+          if (ids != null) await _group.invite(call.id, ids);
+        },
+      ),
     );
   }
 
@@ -152,8 +176,8 @@ class _CallScreenState extends State<CallScreen> {
       return Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          _RoundButton(icon: Icons.call_end, label: languages.decline, color: ThemeConst.hangUp, onTap: call.decline),
-          _RoundButton(icon: Icons.videocam, label: languages.accept, color: ThemeConst.accept, onTap: call.accept),
+          RoundButton(icon: Icons.call_end, label: languages.decline, color: ThemeConst.hangUp, onTap: call.decline),
+          RoundButton(icon: Icons.videocam, label: languages.accept, color: ThemeConst.accept, onTap: call.accept),
         ],
       );
     }
@@ -165,45 +189,19 @@ class _CallScreenState extends State<CallScreen> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        _RoundButton(
+        RoundButton(
           icon: media.muted ? Icons.mic_off : Icons.mic,
           label: media.muted ? languages.unmute : languages.mute,
           onTap: () => toggle(cubit.toggleMute),
         ),
-        _RoundButton(
+        RoundButton(
           icon: media.cameraOff ? Icons.videocam_off : Icons.videocam,
           label: media.cameraOff ? languages.cameraOn : languages.cameraOff,
           onTap: () => toggle(cubit.toggleCamera),
         ),
-        _RoundButton(icon: Icons.cameraswitch, label: languages.switchCamera, onTap: cubit.switchCamera),
-        _RoundButton(icon: Icons.call_end, label: languages.hangUp, color: ThemeConst.hangUp, onTap: call.hangUp),
+        RoundButton(icon: Icons.cameraswitch, label: languages.switchCamera, onTap: cubit.switchCamera),
+        RoundButton(icon: Icons.call_end, label: languages.hangUp, color: ThemeConst.hangUp, onTap: call.hangUp),
       ],
     );
   }
-}
-
-class _RoundButton extends StatelessWidget {
-  const _RoundButton({required this.icon, required this.label, required this.onTap, this.color});
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton.filled(
-            tooltip: label,
-            iconSize: 30.r,
-            padding: EdgeInsets.all(14.r),
-            style: IconButton.styleFrom(backgroundColor: color ?? Colors.white24, foregroundColor: Colors.white),
-            icon: Icon(icon),
-            onPressed: onTap,
-          ),
-          SizedBox(height: 4.h),
-          Text(label, style: TextStyle(fontSize: 12.sp)),
-        ],
-      );
 }

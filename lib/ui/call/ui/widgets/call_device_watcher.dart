@@ -9,6 +9,7 @@ import '../../../../core/managers/device/device_platform.dart';
 import '../../../../core/managers/push/incoming_call_notifier.dart';
 import '../../../../localization/language/languages.dart';
 import '../../cubit/call_cubit.dart';
+import '../../cubit/group_cubit.dart';
 import '../../cubit/media_cubit.dart';
 
 /// Keeps what Android does in step with the call.
@@ -30,7 +31,9 @@ class _CallDeviceWatcherState extends State<CallDeviceWatcher> with WidgetsBindi
   String? _ringingCall;
   bool _playing = false;
   bool _serviceWanted = false;
-  bool _serviceStarted = false;
+  /// The name the running service shows; null while it is not running.
+  String? _serviceTitle;
+  bool _overLockScreen = false;
 
   DevicePlatform get _device => serviceLocator<DevicePlatform>();
 
@@ -47,22 +50,32 @@ class _CallDeviceWatcherState extends State<CallDeviceWatcher> with WidgetsBindi
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) => _apply(context.read<CallCubit>().state);
+  void didChangeAppLifecycleState(AppLifecycleState state) => _apply();
 
   bool get _onScreen {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     return lifecycle == null || lifecycle == AppLifecycleState.resumed;
   }
 
-  void _apply(CallState state) {
-    _applyRinging(state);
-    unawaited(_applyService(state));
+  /// A 1:1 call and a group call are never both there: the server allows one call per person.
+  void _apply() {
+    final call = context.read<CallCubit>().state;
+    final group = context.read<GroupCubit>().state.call;
+    _applyRinging(call, group);
+    unawaited(_applyService(call, group));
+    final busy = call is! CallIdle || group is! GroupIdle;
+    if (busy != _overLockScreen) {
+      _overLockScreen = busy;
+      unawaited(_device.setCallOnLockScreen(busy));
+    }
   }
 
-  void _applyRinging(CallState state) {
+  void _applyRinging(CallState state, GroupCall group) {
     final ringing = state is CallOngoing && state.call.incoming && state.call.phase == CallPhase.ringing
         ? state.call.id
-        : null;
+        : group is GroupIncoming
+            ? group.callId
+            : null;
     final notifier = serviceLocator<IncomingCallNotifier>();
 
     // The call that stopped ringing, or the one whose screen is now in front of the person.
@@ -77,38 +90,39 @@ class _CallDeviceWatcherState extends State<CallDeviceWatcher> with WidgetsBindi
     unawaited(play ? _device.startRinging() : _device.stopRinging());
   }
 
-  Future<void> _applyService(CallState state) async {
-    final ongoing = state is CallOngoing && !(state.call.incoming && state.call.phase == CallPhase.ringing)
-        ? state.call
-        : null;
-    final wanted = ongoing != null;
-    if (!wanted) {
+  Future<void> _applyService(CallState state, GroupCall group) async {
+    final title = state is CallOngoing && !(state.call.incoming && state.call.phase == CallPhase.ringing)
+        ? state.call.peer.displayName
+        : group is GroupIn
+            ? Languages.of(context).groupCall
+            : null;
+    if (title == null) {
       final was = _serviceWanted;
-      _serviceWanted = _serviceStarted = false;
+      _serviceWanted = false;
+      _serviceTitle = null;
       if (was) await _device.stopCallService();
       return;
     }
     _serviceWanted = true;
-    if (_serviceStarted || !_onScreen) return;
-    _serviceStarted = true; // before the await, so that two changes in a row do not start it twice
-    final started =
-        await _device.startCallService(title: ongoing.peer.displayName, text: Languages.of(context).callInProgress);
-    if (!started) _serviceStarted = false;
+    // Starting it again only renames it: a 1:1 call that becomes a group call keeps running.
+    if (_serviceTitle == title || !_onScreen) return;
+    _serviceTitle = title; // before the await, so that two changes in a row do not start it twice
+    final started = await _device.startCallService(title: title, text: Languages.of(context).callInProgress);
+    if (!started) _serviceTitle = null;
   }
 
   @override
   Widget build(BuildContext context) => MultiBlocListener(
         listeners: [
-          BlocListener<CallCubit, CallState>(listener: (context, state) => _apply(state)),
-          // Only on a change, so that a cold start from a locked phone is not hidden before the call is loaded.
-          BlocListener<CallCubit, CallState>(
-            listenWhen: (before, now) => (before is CallIdle) != (now is CallIdle),
-            listener: (context, state) => unawaited(_device.setCallOnLockScreen(state is! CallIdle)),
+          BlocListener<CallCubit, CallState>(listener: (_, _) => _apply()),
+          BlocListener<GroupCubit, GroupState>(
+            listenWhen: (before, now) => before.call != now.call || before.hasLocal != now.hasLocal,
+            listener: (_, _) => _apply(),
           ),
           // The camera opening means the permissions are now granted: the service can start if it could not.
           BlocListener<MediaCubit, MediaState>(
             listenWhen: (before, now) => !before.hasLocal && now.hasLocal,
-            listener: (context, _) => unawaited(_applyService(context.read<CallCubit>().state)),
+            listener: (_, _) => _apply(),
           ),
         ],
         child: widget.child,

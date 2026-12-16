@@ -8,6 +8,8 @@ import '../../../../localization/language/languages.dart';
 import '../../../../utility/ui_util.dart';
 import '../../../auth/cubit/auth_cubit.dart';
 import '../../../call/cubit/call_cubit.dart';
+import '../../../call/cubit/group_cubit.dart';
+import '../../../call/ui/widgets/people_picker.dart';
 import '../../cubit/connections_cubit.dart';
 import '../../cubit/link_cubit.dart';
 import '../widgets/full_screen_banner.dart';
@@ -71,6 +73,15 @@ class HomeScreen extends StatelessWidget {
             }
           },
         ),
+        BlocListener<GroupCubit, GroupState>(
+          listenWhen: (a, b) => a.call != b.call,
+          listener: (context, state) {
+            final call = state.call;
+            if (call is GroupIdle && call.errorCode != null) {
+              UiUtils.showMessage(context, languages.errorMessage(call.errorCode!));
+            }
+          },
+        ),
         BlocListener<CallCubit, CallState>(
           listener: (context, state) {
             if (state is CallIdle && state.errorCode != null) {
@@ -117,6 +128,21 @@ class HomeScreen extends StatelessWidget {
                   ),
                 ),
               ),
+            ),
+            BlocBuilder<GroupCubit, GroupState>(
+              buildWhen: (a, b) => a.enabled != b.enabled,
+              builder: (context, state) => !state.enabled
+                  ? const SizedBox.shrink()
+                  : TextButton.icon(
+                      icon: const Icon(Icons.groups),
+                      label: Text(languages.newGroupCall),
+                      onPressed: () async {
+                        final group = context.read<GroupCubit>();
+                        final ids = await pickPeople(context,
+                            title: languages.newGroupCall, action: languages.call, atLeast: 2);
+                        if (ids != null) await group.start(ids);
+                      },
+                    ),
             ),
             SafeArea(
               top: false,

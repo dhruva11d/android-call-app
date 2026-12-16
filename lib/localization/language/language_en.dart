@@ -165,6 +165,61 @@ class LanguageEn extends Languages {
   String alreadyConnected(String name) => 'You were already connected to $name.';
 
   @override
+  String get back => 'Back';
+
+  @override
+  String get tryAgain => 'Try again';
+
+  @override
+  String get newGroupCall => 'New group call';
+
+  @override
+  String get groupCall => 'Group call';
+
+  @override
+  String get addPerson => 'Add person';
+
+  @override
+  String get add => 'Add';
+
+  @override
+  String get leave => 'Leave';
+
+  @override
+  String get allPeople => 'All people';
+
+  @override
+  String get everybodyHere => 'Everybody you know is already here.';
+
+  @override
+  String get waitingForOthers => 'Waiting for the others…';
+
+  @override
+  String get someAreBusy => 'Some people are in another call and were not rung.';
+
+  @override
+  String get mutedTag => 'muted';
+
+  @override
+  String get pinnedTag => 'pinned';
+
+  @override
+  String get hostTag => 'host';
+
+  @override
+  String groupCallOf(int people) => 'Group call · $people people';
+
+  @override
+  String groupIncoming(int others) =>
+      others > 0 ? 'is calling you: group call with $others more' : 'is calling you: group call';
+
+  @override
+  String ringingNames(String names) => 'Ringing: $names';
+
+  @override
+  String isSpeaking(String name) => '$name is speaking';
+
+  @override
   String errorMessage(String code) => switch (code) {
         'offline' => 'Cannot reach the server. Check the connection.',
         'signed_out' => 'You were signed out. Sign in again.',
@@ -180,6 +235,13 @@ class LanguageEn extends Languages {
         'caller_busy' => 'You are already in a call.',
         'not_found' => 'That no longer exists.',
         'in_call' => 'End the call first.',
+        'call_full' => 'The call is full (10 people).',
+        'too_many_invitees' => 'A call holds 10 people.',
+        'server_busy' => 'The server is busy. Try again later.',
+        'unavailable' => 'Group calls are not available.',
+        'update_required' => 'Someone you chose needs to update the app first.',
+        'wrong_kind' => 'That does not work on this call.',
+        'bad_request' => 'Choose at least two people.',
         _ => 'Something went wrong.',
       };
 

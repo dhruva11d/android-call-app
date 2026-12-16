@@ -212,6 +212,64 @@ void main() {
     await pumps(tester);
   });
 
+  testWidgets('a 1:1 call that someone is added to becomes a group call on a phone-sized screen', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const CallApp());
+    await pumps(tester);
+    await tester.enterText(find.byType(TextFormField).at(0), 'ravi');
+    await tester.enterText(find.byType(TextFormField).at(1), 'a long practice passphrase');
+    await tester.tap(find.byType(FilledButton));
+    await pumps(tester);
+    socketServer.socket.deliver({'type': 'hello.ok', 'open_call': null, 'server_caps': ['group']});
+    await pumps(tester);
+    expect(find.text('New group call'), findsOneWidget);
+
+    socketServer.socket.deliver({'type': 'call.incoming', 'call_id': 'c1', 'from': bob});
+    await pumps(tester);
+    socketServer.socket.deliver({'type': 'call.state', 'call_id': 'c1', 'state': 'active'});
+    await pumps(tester);
+    expect(find.text('Add person'), findsOneWidget);
+
+    Map<String, Object?> person(String id, int? seat, [String status = 'joined']) =>
+        {'user_id': id, 'name': 'Person $id', 'seat': seat, 'status': status, 'joined_at': '2026-01-01T10:00:00Z'};
+    socketServer.socket.deliver({
+      'type': 'call.participants',
+      'call_id': 'c1',
+      'kind': 'group',
+      'version': 3,
+      'host_id': 'bob-id',
+      'participants': [
+        person('u1', 0),
+        for (var seat = 1; seat <= 8; seat++) person('p$seat', seat),
+        person('p9', null, 'invited'),
+      ],
+    });
+    await pumps(tester);
+    expect(find.text('Group call · 9 people'), findsOneWidget);
+    expect(find.text('+5'), findsOneWidget);
+    expect(find.text('Ringing: Person p9'), findsOneWidget);
+    expect(device.serviceFor, 'Group call');
+    expect(device.overLockScreen, isTrue);
+
+    await tester.tap(find.text('All people'));
+    await pumps(tester);
+    expect(find.text('Person p1'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.call_end));
+    await pumps(tester);
+    expect(socketServer.socket.last('call.leave')['call_id'], 'c1');
+    expect(find.text('Bob'), findsOneWidget);
+    expect(find.text('Group call · 9 people'), findsNothing);
+    expect(device.serviceFor, isNull);
+    expect(device.overLockScreen, isFalse);
+
+    await tester.tap(find.byIcon(Icons.logout));
+    await pumps(tester);
+  });
+
   testWidgets('a phone that refuses full-screen calls says so and offers the setting', (tester) async {
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 3;

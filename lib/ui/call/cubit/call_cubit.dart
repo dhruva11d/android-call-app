@@ -24,6 +24,9 @@ class CallCubit extends Cubit<CallState> {
   final EventsClient events;
   final MediaSession media;
 
+  /// The call is going on as a group call, which must start as muted as this one was.
+  void Function()? onUpgrade;
+
   late final StreamSubscription<Map<String, dynamic>> _subscription;
   bool _cancelled = false;
 
@@ -136,9 +139,20 @@ class CallCubit extends Cubit<CallState> {
   }
 
   void _onMessage(Map<String, dynamic> m) {
+    // Group calls belong to GroupCubit. A group reply to call.invite can carry this call's id while it is
+    // still a 1:1 call.
+    if (m['kind'] == 'group' && m['type'] != 'call.participants') return;
     switch (m['type']) {
       case 'hello.ok':
-        unawaited(_onSnapshot(m['open_call'] as Map<String, dynamic>?));
+        final open = m['open_call'] as Map<String, dynamic>?;
+        // Also the group call that this 1:1 call has just become.
+        if (open != null && open.containsKey('participants')) {
+          unawaited(_release((open['call_id'] ?? open['id']) as String));
+        } else {
+          unawaited(_onSnapshot(open));
+        }
+      case 'call.participants':
+        unawaited(_release(m['call_id'] as String));
       case 'call.incoming':
         _onIncoming(m);
       case 'call.state':
@@ -153,6 +167,15 @@ class CallCubit extends Cubit<CallState> {
           unawaited(media.join(MediaTicket.fromJson(m['media'] as Map<String, dynamic>)));
         }
     }
+  }
+
+  /// Somebody was added: the call goes on as a group call, so this screen lets go without ending it.
+  Future<void> _release(String callId) async {
+    final s = state;
+    if (s is! CallOngoing || s.call.id != callId) return;
+    onUpgrade?.call(); // before media.leave() forgets whether the person was muted
+    emit(const CallIdle());
+    await media.leave();
   }
 
   void _update(Map<String, dynamic> m, CallData Function(CallData) change) {

@@ -16,7 +16,12 @@ void main() {
   test('says hello first with the access token, and is online only after hello.ok', () async {
     client = server.client()..start();
     await settle();
-    expect(server.socket.sent.single, {'v': 1, 'type': 'hello', 'access_token': 'access-1'});
+    expect(server.socket.sent.single, {
+      'v': 1,
+      'type': 'hello',
+      'access_token': 'access-1',
+      'caps': ['group'],
+    });
     expect(client.currentStatus, LinkStatus.connecting);
     server.socket.deliver({'type': 'hello.ok', 'open_call': null});
     await settle();

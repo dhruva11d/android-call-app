@@ -19,6 +19,7 @@ import 'core/router/navigator.dart';
 import 'localization/localizations_delegate.dart';
 import 'ui/auth/cubit/auth_cubit.dart';
 import 'ui/call/cubit/call_cubit.dart';
+import 'ui/call/cubit/group_cubit.dart';
 import 'ui/call/cubit/media_cubit.dart';
 import 'ui/call/ui/widgets/call_device_watcher.dart';
 import 'ui/connections/cubit/connections_cubit.dart';
@@ -66,6 +67,7 @@ class CallApp extends StatelessWidget {
           // Not lazy: they must be listening before the server says anything.
           BlocProvider(create: (_) => serviceLocator<LinkCubit>(), lazy: false),
           BlocProvider(create: (_) => serviceLocator<CallCubit>(), lazy: false),
+          BlocProvider(create: (_) => serviceLocator<GroupCubit>(), lazy: false),
           BlocProvider(create: (_) => serviceLocator<MediaCubit>()),
         ],
         child: ScreenUtilInit(
@@ -117,6 +119,7 @@ class AppListeners extends StatelessWidget {
                 unawaited(serviceLocator<PushManager>().stop());
                 unawaited(context.read<LinkCubit>().disconnect());
                 unawaited(context.read<CallCubit>().reset());
+                unawaited(context.read<GroupCubit>().reset());
                 context.read<ConnectionsCubit>().reset();
                 Routes.navigatorKey.currentState!.pushNamedAndRemoveUntil(Routes.login, (_) => false);
               }
@@ -135,6 +138,18 @@ class AppListeners extends StatelessWidget {
                 navigator.popUntil((route) => route.settings.name != Routes.call);
               } else {
                 navigator.pushNamed(Routes.call);
+              }
+            },
+          ),
+          BlocListener<GroupCubit, GroupState>(
+            listenWhen: (before, now) => (before.call is GroupIdle) != (now.call is GroupIdle),
+            listener: (context, state) {
+              final navigator = Routes.navigatorKey.currentState!;
+              if (state.call is GroupIdle) {
+                navigator.popUntil((route) => route.settings.name != Routes.group);
+              } else {
+                // A 1:1 call that becomes a group call leaves no screen behind it.
+                navigator.pushNamedAndRemoveUntil(Routes.group, (route) => route.settings.name != Routes.call);
               }
             },
           ),

@@ -174,7 +174,7 @@ class EventsClient {
         onError: (Object _) {},
         onDone: () => _onClosed(generation, socket.closeCode),
       );
-      socket.send(jsonEncode({'v': 1, 'type': 'hello', 'access_token': token}));
+      socket.send(jsonEncode({'v': 1, 'type': 'hello', 'access_token': token, 'caps': const ['group']}));
       _ping = Timer.periodic(pingEvery, (_) => _onPingTime(generation));
     } on SignedOutException {
       _running = false;

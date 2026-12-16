@@ -8,6 +8,12 @@ import 'audio_sdp.dart';
 import 'call_stats.dart';
 import 'media_engine.dart';
 
+const _sizes = [
+  (rid: 'q', scale: 4.0, bitrate: 150000),
+  (rid: 'h', scale: 2.0, bitrate: 500000),
+  (rid: 'f', scale: 1.0, bitrate: 1500000),
+];
+
 class WebRtcMediaEngine implements MediaEngine {
   final _localRenderer = RTCVideoRenderer();
   final _remoteRenderer = RTCVideoRenderer();
@@ -16,6 +22,7 @@ class WebRtcMediaEngine implements MediaEngine {
   MediaStream? _local;
   RTCPeerConnection? _publisher;
   RTCPeerConnection? _subscriber;
+  RTCRtpSender? _videoSender;
   void Function()? _onFailed;
   void Function()? _onRemoteMedia;
   bool _closed = false;
@@ -48,7 +55,7 @@ class WebRtcMediaEngine implements MediaEngine {
 
   @override
   Future<String> createPublishOffer() async {
-    final pc = _publisher = await _connection('publisher');
+    final pc = _publisher = await connection('publisher');
     final stream = _local!;
     final audio = await pc.addTransceiver(
       track: stream.getAudioTracks().first,
@@ -64,15 +71,14 @@ class WebRtcMediaEngine implements MediaEngine {
         streams: [stream],
         // Three sizes of the same picture, lowest first; the server forwards the one a viewer can take.
         sendEncodings: [
-          RTCRtpEncoding(rid: 'q', scaleResolutionDownBy: 4, maxBitrate: 150000),
-          RTCRtpEncoding(rid: 'h', scaleResolutionDownBy: 2, maxBitrate: 500000),
-          RTCRtpEncoding(rid: 'f', scaleResolutionDownBy: 1, maxBitrate: 1500000),
+          for (final e in _sizes) RTCRtpEncoding(rid: e.rid, scaleResolutionDownBy: e.scale, maxBitrate: e.bitrate),
         ],
       ),
     );
     await _preferVp8(video);
     await _preferSmoothMotion(video.sender);
-    return _offer(pc);
+    _videoSender = video.sender;
+    return offer(pc);
   }
 
   /// Each voice packet then carries the one before it too, so one lost packet is not heard.
@@ -113,7 +119,7 @@ class WebRtcMediaEngine implements MediaEngine {
 
   @override
   Future<String> createSubscribeOffer() async {
-    final pc = _subscriber = await _connection('subscriber');
+    final pc = _subscriber = await connection('subscriber');
     pc.onTrack = (event) {
       if (_closed || event.streams.isEmpty) return;
       _remoteRenderer.srcObject = event.streams.first;
@@ -122,23 +128,32 @@ class WebRtcMediaEngine implements MediaEngine {
     for (final kind in [RTCRtpMediaType.RTCRtpMediaTypeVideo, RTCRtpMediaType.RTCRtpMediaTypeAudio]) {
       await pc.addTransceiver(kind: kind, init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly));
     }
-    return _offer(pc);
+    return offer(pc);
   }
 
   @override
   Future<void> setSubscribeAnswer(String sdp) =>
       _subscriber!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
 
-  Future<RTCPeerConnection> _connection(String name) async {
+  /// Turns upload sizes off and on. The plugin writes whatever an encoding holds, so each size is repeated.
+  Future<void> setSendLayers(List<String> need) async {
+    await _videoSender?.setParameters(RTCRtpParameters(encodings: [
+      for (final e in _sizes)
+        RTCRtpEncoding(
+            rid: e.rid, active: need.contains(e.rid), scaleResolutionDownBy: e.scale, maxBitrate: e.bitrate),
+    ]));
+  }
+
+  Future<RTCPeerConnection> connection(String name, {void Function()? onFailed}) async {
     final pc = await createPeerConnection({'sdpSemantics': 'unified-plan'});
     pc.onConnectionState = (state) {
       Logger.log(tag: LogTag.media, message: '$name ${state.name}');
-      if (!_closed && state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) _onFailed?.call();
+      if (!_closed && state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) (onFailed ?? _onFailed)?.call();
     };
     return pc;
   }
 
-  Future<String> _offer(RTCPeerConnection pc) async {
+  Future<String> offer(RTCPeerConnection pc) async {
     final gathered = Completer<void>();
     pc.onIceGatheringState = (state) {
       if (state == RTCIceGatheringState.RTCIceGatheringStateComplete && !gathered.isCompleted) gathered.complete();

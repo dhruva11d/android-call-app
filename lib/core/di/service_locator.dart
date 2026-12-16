@@ -3,6 +3,7 @@ import 'package:get_it/get_it.dart';
 import '../../config/environment/environment.dart';
 import '../../ui/auth/cubit/auth_cubit.dart';
 import '../../ui/call/cubit/call_cubit.dart';
+import '../../ui/call/cubit/group_cubit.dart';
 import '../../ui/call/cubit/media_cubit.dart';
 import '../../ui/connections/cubit/connections_cubit.dart';
 import '../../ui/connections/cubit/link_cubit.dart';
@@ -15,6 +16,7 @@ import '../events/events_client.dart';
 import '../http_client/dio_client.dart';
 import '../managers/device/device_platform.dart';
 import '../managers/media/sfu_client.dart';
+import '../managers/media/webrtc_group_engine.dart';
 import '../managers/media/webrtc_media_engine.dart';
 import '../managers/push/incoming_call_notifier.dart';
 import '../managers/push/push_gateway.dart';
@@ -48,10 +50,21 @@ void setUpServiceLocator(Environment env) {
     ..registerLazySingleton<PushManager>(() => PushManager(gateway: serviceLocator(), repository: serviceLocator()))
     ..registerLazySingleton<SfuClient>(() => SfuClient(serviceLocator()))
     ..registerLazySingleton<MediaCubit>(() => MediaCubit(sfu: serviceLocator(), createEngine: WebRtcMediaEngine.new))
+    ..registerLazySingleton<GroupCubit>(() => GroupCubit(
+          events: serviceLocator(),
+          sfu: serviceLocator(),
+          createEngine: WebRtcGroupEngine.new,
+          me: () {
+            final auth = serviceLocator<AuthCubit>().state;
+            return auth is AuthSignedIn ? auth.user.id : null;
+          },
+        ))
     ..registerLazySingleton<CallCubit>(() {
       final media = serviceLocator<MediaCubit>();
       final call = CallCubit(repository: serviceLocator(), events: serviceLocator(), media: media);
       media.onNeedTicket = call.renewMedia;
+      call.onUpgrade = () => serviceLocator<GroupCubit>()
+          .carryOver(muted: media.state.muted, cameraOff: media.state.cameraOff);
       return call;
     })
     ..registerLazySingleton<AuthCubit>(() => AuthCubit(serviceLocator()))
