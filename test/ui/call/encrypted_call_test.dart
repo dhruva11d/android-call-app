@@ -51,6 +51,16 @@ class NoPins implements Pins {
   Future<void> add(String userId, String fingerprint) async {}
 }
 
+class Remembered implements CallMemory {
+  final all = <String, int>{};
+
+  @override
+  int? epoch(String callId) => all[callId];
+
+  @override
+  void note(String callId, int epoch) => all[callId] = epoch;
+}
+
 void main() {
   late FakeServer server;
   late EventsClient events;
@@ -64,6 +74,7 @@ void main() {
       identity: () async => null,
       keysOf: (_) async => [],
       pins: NoPins(),
+      memory: Remembered(),
       frames: NoFrames(),
       me: () => 'me',
     );
@@ -97,7 +108,7 @@ void main() {
     expect(media.encrypted, [true, true]);
 
     await deliver({'type': 'call.state', 'call_id': 'c1', 'state': 'ended', 'end_reason': 'completed'});
-    expect(keys.covers('c1'), isFalse);
+    expect(keys.covers('c1'), isTrue);
     await cubit.close();
   });
 
@@ -136,7 +147,7 @@ void main() {
     expect(encrypted, [true, true]);
 
     await cubit.leave();
-    expect(keys.covers('g1'), isFalse);
+    expect(keys.covers('g1'), isTrue);
     await cubit.close();
   });
 }

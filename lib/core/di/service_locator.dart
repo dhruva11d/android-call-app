@@ -61,6 +61,7 @@ void setUpServiceLocator(Environment env) {
         identity: store.identity,
         keysOf: repository.e2eeKeys,
         pins: store,
+        memory: store,
         frames: serviceLocator<NativeFrames>(),
         me: () => repository.currentSession?.user.id,
       );

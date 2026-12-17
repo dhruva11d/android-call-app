@@ -96,6 +96,16 @@ class MemoryPins implements Pins {
   Future<void> add(String userId, String fingerprint) async => (all[userId] ??= []).add(fingerprint);
 }
 
+class MemoryCalls implements CallMemory {
+  final all = <String, int>{};
+
+  @override
+  int? epoch(String callId) => all[callId];
+
+  @override
+  void note(String callId, int epoch) => all[callId] = epoch;
+}
+
 class FakeEvents extends EventsClient {
   FakeEvents(this.onSend)
       : super(url: Uri.parse('ws://test'), accessToken: () async => '', stillSignedIn: () async => true);
@@ -118,6 +128,7 @@ class Phone {
       identity: () async => id,
       keysOf: world.keysOf,
       pins: pins,
+      memory: world.memories[userId] ??= MemoryCalls(),
       frames: frames,
       me: () => userId,
       timers: world.timers,
@@ -142,6 +153,18 @@ class World {
 
   /// Device keys the server hands out beside, or in place of, the real ones.
   final extra = <String, List<Identity>>{};
+
+  /// What each phone keeps across a restart of the app.
+  final memories = <String, MemoryCalls>{};
+  final delivered = <({String to, Map<String, dynamic> message})>[];
+  bool silent = false;
+
+  /// The same phone with the app started again: same device keys and storage, nothing in memory.
+  Phone restart(String userId) {
+    final old = phones[userId]!;
+    old.manager.end();
+    return phones[userId] = Phone(this, userId, old.id);
+  }
   final replaced = <String, Identity>{};
 
   Future<Phone> phone(String userId) async => phones[userId] = Phone(this, userId, await newIdentity('dev-$userId'));
@@ -156,20 +179,23 @@ class World {
 
   void relay(Phone from, String type, Map<String, Object?> fields) {
     final callId = fields['call_id'];
+    if (silent || (phones.containsKey(from.userId) && phones[from.userId] != from)) return;
     if (type == 'call.key.send') {
       // Through JSON, as on the wire.
       final sent = jsonDecode(jsonEncode(fields)) as Map<String, dynamic>;
       for (final to in sent['to'] as List<dynamic>) {
         for (final p in phones.values) {
           if (p.id.deviceId != (to as Map<String, dynamic>)['device_id']) continue;
-          p.events.incoming.add({
+          final message = <String, dynamic>{
             'type': 'call.key',
             'call_id': callId,
             'epoch': sent['epoch'],
             'from_device': from.id.deviceId,
             'from_user_id': from.userId,
             'envelope': to['envelope'],
-          });
+          };
+          delivered.add((to: p.userId, message: message));
+          p.events.incoming.add(message);
         }
       }
     } else if (type == 'call.key.request') {
@@ -390,6 +416,49 @@ void main() {
       expect(ben.manager.state.changed, ['asha']);
     });
 
+    test('an old key replayed after a restart is not taken: somebody who was removed still holds it', () async {
+      await world.inCall(['asha', 'ben', 'cara']);
+      final recorded = world.delivered.firstWhere((d) => d.to == 'ben' && d.message['epoch'] == 0).message;
+      await world.inCall(['asha', 'ben']);
+      world.timers.advance(switchDelay);
+      world.silent = true;
+      final again = world.restart('ben');
+      again.manager.update(const KeyCallInfo(
+          callId: 'call-1', leaderId: 'asha', resumed: true, others: [Member(userId: 'asha', deviceId: 'dev-asha', seat: 0)]));
+      await world.settle();
+      again.events.incoming.add(recorded);
+      await world.settle();
+      expect(again.frames.keys, isEmpty);
+
+      world.silent = false;
+      world.timers.advance(const Duration(milliseconds: 2500));
+      await world.settle();
+      expect(again.frames.keys[1], asha.frames.keys[1]);
+    });
+
+    test('a call that was encrypted is still known to be after a restart', () async {
+      await world.inCall(['asha', 'ben']);
+      final again = world.restart('ben');
+      expect(again.manager.covers('call-1'), isTrue);
+      expect(again.manager.covers('some-other-call'), isFalse);
+    });
+
+    test('a host that restarts and hears nothing in time makes a key the others will take', () async {
+      await world.inCall(['asha', 'ben', 'cara']);
+      await world.inCall(['asha', 'ben']);
+      world.timers.advance(switchDelay);
+      world.silent = true;
+      final again = world.restart('asha');
+      again.manager.update(const KeyCallInfo(
+          callId: 'call-1', leaderId: 'asha', resumed: true, others: [Member(userId: 'ben', deviceId: 'dev-ben', seat: 1)]));
+      await world.settle();
+      world.silent = false;
+      world.timers.advance(const Duration(milliseconds: 2500));
+      await world.settle();
+      expect(again.frames.keys[2], hasLength(32));
+      expect(ben.frames.keys[2], again.frames.keys[2]);
+    });
+
     test('a new host makes a fresh key', () async {
       await world.inCall(['asha', 'ben', 'cara']);
       world.leader = 'ben';
@@ -413,7 +482,7 @@ void main() {
       expect(asha.manager.covers('call-1'), isTrue);
       asha.manager.end();
       expect(asha.frames.log.last, 'reset');
-      expect(asha.manager.covers('call-1'), isFalse);
+      expect(asha.manager.covers('call-1'), isTrue);
       expect(asha.manager.state, const Lock());
     });
   });

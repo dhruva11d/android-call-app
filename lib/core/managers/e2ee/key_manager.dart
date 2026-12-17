@@ -88,6 +88,7 @@ class KeyManager extends Cubit<Lock> {
     required this.identity,
     required this.keysOf,
     required this.pins,
+    required this.memory,
     required this.frames,
     required this.me,
     this.timers = const SystemKeyTimers(),
@@ -105,6 +106,7 @@ class KeyManager extends Cubit<Lock> {
   final Future<Identity?> Function() identity;
   final Future<List<DeviceKey>> Function(String userId) keysOf;
   final Pins pins;
+  final CallMemory memory;
   final FrameKeys frames;
   final String? Function() me;
   final KeyTimers timers;
@@ -137,14 +139,15 @@ class KeyManager extends Cubit<Lock> {
   int _generation = 0;
   Future<void> _queue = Future.value();
 
-  /// Whether [callId] is the encrypted call this app is in. Such a call stays encrypted whatever a later message
-  /// says: the server must not be able to switch encryption off.
-  bool covers(String callId) => _callId == callId;
+  /// Whether [callId] was ever known here to be encrypted, also before a restart of the app. Such a call stays
+  /// encrypted whatever a later message says: the server must not be able to switch encryption off.
+  bool covers(String callId) => _callId == callId || memory.epoch(callId) != null;
 
   /// Called with every snapshot or ticket of an encrypted call.
   void update(KeyCallInfo info) {
     if (_callId != null && _callId != info.callId) end();
     _callId = info.callId;
+    if (memory.epoch(info.callId) == null) memory.note(info.callId, -1);
     _run(() => _apply(info));
   }
 
@@ -216,10 +219,10 @@ class KeyManager extends Cubit<Lock> {
           _waiting = true;
           _ask();
           _stops.add(timers.after(answerWait, () => _run(() async {
-                if (_key == null) await _newKey(0);
+                if (_key == null) await _newKey(_unused(info.callId));
               })));
         } else if (!_waiting || !others) {
-          await _newKey(0);
+          await _newKey(_unused(info.callId));
         }
       } else if (_key == null && (before == null || promoted)) {
         _ask();
@@ -247,6 +250,9 @@ class KeyManager extends Cubit<Lock> {
     await _receive(held);
   }
 
+  /// The first key number above every one seen in this call: others refuse a new key with an old number.
+  int _unused(String callId) => (memory.epoch(callId) ?? -1) + 1;
+
   Future<void> _newKey(int epoch) async {
     _install(epoch, randomBytes(32));
     await _sendKey(_call?.others ?? const []);
@@ -255,6 +261,8 @@ class KeyManager extends Cubit<Lock> {
   void _install(int epoch, Uint8List material) {
     final previous = _key;
     _key = (epoch: epoch, material: material);
+    final call = _call;
+    if (call != null) memory.note(call.callId, epoch);
     _waiting = false;
     final index = epoch % 16;
     frames.install(index, material);
@@ -324,7 +332,8 @@ class KeyManager extends Cubit<Lock> {
     final epoch = m['epoch'], fromDevice = m['from_device'], fromUser = m['from_user_id'];
     if (mine == null || epoch is! int || fromDevice is! String || fromUser is! String) return;
     final held = _key;
-    if (held != null && epoch <= held.epoch) return;
+    // Without a key (a restarted app) the remembered number decides: an older key may be known to somebody removed.
+    if (held != null ? epoch <= held.epoch : epoch < (memory.epoch(call.callId) ?? -1)) return;
     if ((held != null && fromUser != call.leaderId) || !_isIn(call, fromUser, fromDevice)) {
       _held = m; // the snapshot naming the new host or this person's device may still be on its way
       return;

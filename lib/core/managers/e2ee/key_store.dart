@@ -16,6 +16,15 @@ abstract class Pins {
   Future<void> add(String userId, String fingerprint);
 }
 
+/// Which calls this phone has seen encrypted, and the highest key number it has seen in each (-1: none yet). No key is
+/// kept. It outlives a restart of the app, so that the server cannot use one to replay an old key or to call the call
+/// plain.
+abstract class CallMemory {
+  int? epoch(String callId);
+
+  void note(String callId, int epoch);
+}
+
 /// Text kept encrypted on the phone. The app uses the Android Keystore; tests use a map.
 abstract class SecretStore {
   Future<String?> read(String key);
@@ -36,7 +45,7 @@ class KeystoreSecretStore implements SecretStore {
 }
 
 /// This phone's encryption keys for the person who is signed in, made at first use, and their pins.
-class KeyStore implements Pins {
+class KeyStore implements Pins, CallMemory {
   KeyStore({required this.repository, this.store = const KeystoreSecretStore()});
 
   final AppRepository repository;
@@ -44,6 +53,46 @@ class KeyStore implements Pins {
 
   String? _userId;
   Future<Identity?>? _identity;
+
+  /// Read with the identity, which is loaded before the app says hello, so it is there before any call message.
+  final _calls = <String, int>{};
+  String? _callsFor;
+  Future<void> _saving = Future.value();
+
+  @override
+  int? epoch(String callId) => _callsFor == _me ? _calls[callId] : null;
+
+  @override
+  void note(String callId, int epoch) {
+    final me = _me;
+    if (me != _callsFor) {
+      _calls.clear();
+      _callsFor = me;
+    }
+    _calls
+      ..remove(callId)
+      ..[callId] = epoch;
+    while (_calls.length > 50) {
+      _calls.remove(_calls.keys.first);
+    }
+    final text = jsonEncode(_calls);
+    _saving = _saving.then((_) => store.write('e2ee.calls.$me', text)).catchError((Object e) {
+      Logger.log(tag: LogTag.app, message: 'encrypted calls not saved: ${e.runtimeType}');
+    });
+  }
+
+  Future<void> _loadCalls(String userId) async {
+    if (_callsFor == userId) return;
+    final saved = await store.read('e2ee.calls.$userId');
+    _calls.clear();
+    _callsFor = userId;
+    if (saved == null) return;
+    try {
+      _calls.addAll((jsonDecode(saved) as Map<String, dynamic>).cast<String, int>());
+    } catch (e) {
+      Logger.log(tag: LogTag.app, message: 'saved encrypted calls cannot be read: ${e.runtimeType}');
+    }
+  }
 
   String? get _me => repository.currentSession?.user.id;
 
@@ -63,6 +112,7 @@ class KeyStore implements Pins {
   }
 
   Future<Identity> _load(String userId) async {
+    await _loadCalls(userId);
     final slot = 'e2ee.identity.$userId';
     var identity = await _decode(await store.read(slot));
     if (identity == null) {
